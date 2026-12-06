@@ -561,7 +561,7 @@ class 미리보기페이지(페이지):
         if not 넣음:
             return
         뜻 = 작업뜻[작업][2]
-        if not messagebox.askyesno("칼퇴비서", f"{넣음}개 파일을 [{작업}]할까요?  ({뜻})\n\n보낼 곳: {self.계획['보낼폴더']}\n\n"
+        if not messagebox.askyesno("칼퇴비서", f"{넣음}개 파일을 [{작업}] 방식으로 정리할까요?  ({뜻})\n\n보낼 곳: {self.계획['보낼폴더']}\n\n"
                                             "모든 과정이 기록지에 남고, '되돌리기'로 언제든 원래대로 돌릴 수 있어요."):
             return
         self.실행버튼.configure(state="disabled")

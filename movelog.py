@@ -122,13 +122,16 @@ def 기록읽기():
 def 엑셀기록지만들기():
     from office_tools import 엑셀저장
     행들 = 기록읽기()
+    if not 행들:                          # 아직 정리를 한 번도 안 했으면 만들 기록지가 없어요
+        return False
     표 = [["파일 정리 이동 기록지"], [f"마지막 갱신: {datetime.now():%Y-%m-%d %H:%M}   (원본 기록: 이동기록.csv)"], 열]
     표 += [[r.get(k, "") for k in 열] for r in 행들]
     try:
         지금 = datetime.now()
-        엑셀저장(기록지, 표, [20, 17, 14, 34, 14, 50, 50, 30, 12, 17, 18, 34, 6, 20, 26], 2, len(표) - 1, 지금, 지금)
+        기록폴더.mkdir(parents=True, exist_ok=True)
+        엑셀저장(기록지, 표, [20, 17, 14, 34, 14, 50, 50, 30, 12, 17, 18, 34, 6, 20, 26, 50], 2, len(표) - 1, 지금, 지금)
         return True
-    except PermissionError:
+    except OSError:                      # 엑셀에서 열려 있거나 저장할 수 없을 때 (원본 기록 .csv 는 그대로예요)
         return False
 
 
@@ -241,7 +244,10 @@ def 확인하기(실행번호=None):
             if 경로따라가기(r["새 위치"], 번호, 변경).exists():
                 문제.append(f"새 위치에 아직 남아 있음: {새}")
             if 작업 == "바로가기" and r.get("바로가기") and Path(r["바로가기"]).exists():
-                문제.append(f"원래 자리에 바로가기가 남아 있음: {r['바로가기']}")
+                import shortcut                      # 사용자가 다른 곳을 가리키게 바꾼 바로가기는 사용자 것이라 문제 아님
+                대상 = shortcut.대상읽기(r["바로가기"])
+                if 대상 and Path(대상) == Path(r["새 위치"]):
+                    문제.append(f"원래 자리에 바로가기가 남아 있음: {r['바로가기']}")
             continue
         if not 새.exists():
             문제.append(f"새 위치에 없음: {새}")

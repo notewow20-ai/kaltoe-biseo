@@ -325,8 +325,10 @@ PDF최대쪽 = 30          # 분류에는 앞부분이면 충분해요 (아주 �
 
 def PDF읽기(path):
     """PDF 속 글자를 꺼내요 (pypdf 사용). 스캔한 그림 PDF는 글자가 없어 이름으로 분류해요."""
+    import logging
     from pypdf import PdfReader
     from pypdf.errors import FileNotDecryptedError, PdfReadError
+    logging.getLogger("pypdf").setLevel(logging.CRITICAL)  # 조금 어긋난 PDF마다 나오는 알림 글은 숨겨요 (읽기는 계속돼요)
     try:
         읽개 = PdfReader(str(path), strict=False)
         if 읽개.is_encrypted and not 읽개.decrypt(""):      # 열기 암호 없이 잠금만 걸린 PDF는 그냥 읽혀요
