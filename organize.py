@@ -3,7 +3,7 @@
 #  화면으로 쓰기 :  python gui.py   (또는 칼퇴비서.exe)
 #  명령줄로 쓰기 :
 #   python organize.py               → 미리보기만 (아무것도 안 바뀜)
-#   python organize.py --move        → 정리(이동)      --copy  → 복사로 정리
+#   python organize.py --move        → 정리(이동)      --copy  → 복사로 정리      --shortcut → 옮기고 바로가기 남기기
 #        └ 옵션: --yes ('예' 묻지 않기)   --to 폴더 (보낼 곳)   --from 폴더 (정리할 곳)
 #   python organize.py --verify      → 마지막 실행이 기록대로 됐는지 확인
 #   python organize.py --undo        → 마지막 실행 되돌리기  (--run 실행번호 로 골라서도 가능)
@@ -11,7 +11,7 @@
 #   python organize.py --find 이름   → 옮겨진 파일이 지금 어디 있는지 찾기
 #
 # 설정은 모두 settings.py / 설정.json 에 있어요. 원본을 지우는 기능은 없어요.
-# 추가 설치 없이 읽을 수 있는 형식: .txt .docx .xlsx .pptx .hwp .hwpx  (PDF는 이름으로만 분류)
+# 내용을 읽을 수 있는 형식: .txt .docx .xlsx .pptx .hwp .hwpx .pdf  (PDF는 pypdf 필요, 스캔 PDF는 이름으로만 분류)
 import os
 import re
 import shutil
@@ -316,8 +316,39 @@ def 한글읽기(path):
     return "\n".join(줄들)
 
 
+class 읽기불가(Exception):
+    """못 읽은 까닭을 그대로 보여 줄 때 써요."""
+
+
+PDF최대쪽 = 30          # 분류에는 앞부분이면 충분해요 (아주 긴 PDF도 빨리 끝나게)
+
+
+def PDF읽기(path):
+    """PDF 속 글자를 꺼내요 (pypdf 사용). 스캔한 그림 PDF는 글자가 없어 이름으로 분류해요."""
+    from pypdf import PdfReader
+    from pypdf.errors import FileNotDecryptedError, PdfReadError
+    try:
+        읽개 = PdfReader(str(path), strict=False)
+        if 읽개.is_encrypted and not 읽개.decrypt(""):      # 열기 암호 없이 잠금만 걸린 PDF는 그냥 읽혀요
+            raise ValueError("암호")
+        글들 = []
+        for 쪽 in 읽개.pages[:PDF최대쪽]:
+            try:
+                글들.append(쪽.extract_text() or "")
+            except Exception:
+                continue                                    # 한 쪽이 깨져도 나머지는 읽어요
+        글 = "\n".join(글들)
+        if 읽개.pages and not 글.strip():
+            raise 읽기불가("글자가 없는 스캔(그림) PDF라 내용을 못 읽음")
+        return 글
+    except FileNotDecryptedError:
+        raise ValueError("암호")
+    except PdfReadError as e:
+        raise ValueError(str(e))
+
+
 읽기도구 = {".txt": 텍스트파일읽기, ".docx": 워드읽기, ".xlsx": 엑셀읽기, ".pptx": 파워포인트읽기,
-            ".hwp": 한글읽기, ".hwpx": 한글x읽기}
+            ".hwp": 한글읽기, ".hwpx": 한글x읽기, ".pdf": PDF읽기}
 
 
 def 클라우드전용(path):
@@ -333,6 +364,10 @@ def 형식글(path):
 def 못읽은이유(path, e):
     """읽다가 난 오류 → 누구나 알아듣는 말"""
     글 = str(e)
+    if isinstance(e, 읽기불가):
+        return 글
+    if isinstance(e, ImportError):
+        return f"{형식글(path)} 읽기 도구(pypdf)가 설치되지 않아 내용을 못 읽음"
     if "암호" in 글:
         return "암호가 걸려 있어 내용을 못 읽음"
     if isinstance(e, PermissionError):
@@ -1180,8 +1215,10 @@ def 겹치지않는이름(목적지):
 
 
 def 실행하기(계획, 작업="이동", 진행=None):
-    """계획에서 '포함'된 항목만 옮기거나 복사하고, 한 줄씩 기록해요. → (실행번호, 성공 수, [실패])"""
+    """계획에서 '포함'된 항목만 옮기거나 복사하고, 한 줄씩 기록해요. → (실행번호, 성공 수, [실패])
+    작업: '이동' / '복사' / '바로가기' (옮기고 원래 자리에 바로가기를 남김)"""
     import movelog
+    import shortcut
     번호 = movelog.새실행번호()
     목적루트 = 계획["보낼폴더"]
     대상 = [h for h in 계획["항목"] if h["포함"]]
@@ -1207,11 +1244,19 @@ def 실행하기(계획, 작업="이동", 진행=None):
                           "지문": 지문})
                 목적.mkdir(parents=True, exist_ok=True)
                 새위치 = 겹치지않는이름(목적 / h["새이름"])
-                if 작업 == "이동":
-                    shutil.move(str(파일), str(새위치))
-                else:
+                if 작업 == "복사":
                     shutil.copy2(파일, 새위치)
+                else:
+                    shutil.move(str(파일), str(새위치))
                 행.update({"새 위치": str(새위치), "결과": "완료"})
+                if 작업 == "바로가기":                       # 옮긴 뒤 원래 자리에 새 위치를 가리키는 바로가기를 둬요
+                    try:
+                        링크 = 겹치지않는이름(shortcut.이름(파일))
+                        shortcut.만들기(링크, 새위치, f"칼퇴비서가 옮긴 파일: {새위치}")
+                        행["바로가기"] = str(링크)
+                    except OSError as e:                     # 파일은 옮겨졌으니 '완료'로 둬요 (되돌리기 되게)
+                        행["판단 이유"] += f" · 바로가기 못 만듦({e})"
+                        실패.append(f"{파일.name}: 옮겼지만 바로가기를 못 만듦 ({e})")
                 성공 += 1
             except OSError as e:
                 행["결과"] = f"실패: {e}"
@@ -1298,12 +1343,13 @@ def main():
             print(f"{x['원래 이름']}\n   지금 위치: {x['지금 위치']}  ({x['상태']})")
         return
 
-    작업 = "이동" if "--move" in sys.argv else ("복사" if "--copy" in sys.argv else None)
+    작업 = ("이동" if "--move" in sys.argv else "복사" if "--copy" in sys.argv
+          else "바로가기" if "--shortcut" in sys.argv else None)
     정리할 = [옵션값("--from")] if 옵션값("--from") else None
     계획 = 계획세우기(정리할, 옵션값("--to"))
     계획출력(계획)
     if not 작업:
-        print("[미리보기] 아무 파일도 바뀌지 않았어요.  정리:  --move    복사로 정리:  --copy")
+        print("[미리보기] 아무 파일도 바뀌지 않았어요.  정리:  --move    복사로 정리:  --copy    바로가기 남기고 정리:  --shortcut")
         return
     if not 묻지않기:
         try:

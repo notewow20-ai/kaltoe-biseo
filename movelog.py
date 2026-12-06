@@ -17,8 +17,9 @@ import settings
 기록파일 = 기록폴더 / "이동기록.csv"
 기록지 = 기록폴더 / "이동기록.xlsx"
 열 = ["실행번호", "시각", "작업", "파일 이름", "분류", "원래 위치", "새 위치", "목적 폴더",
-      "크기(바이트)", "수정한 날짜", "지문", "판단 이유", "표시", "되돌린 실행", "결과"]
-파일작업 = ("이동", "복사")
+      "크기(바이트)", "수정한 날짜", "지문", "판단 이유", "표시", "되돌린 실행", "결과", "바로가기"]
+파일작업 = ("이동", "복사", "바로가기")
+옮긴작업 = ("이동", "바로가기")          # 원본이 원래 자리를 떠나는 작업 (바로가기 = 옮기고 원래 자리에 바로가기 .lnk)
 
 
 def _지문(path):
@@ -65,6 +66,8 @@ class 기록장:
     def __enter__(self):
         기록폴더.mkdir(parents=True, exist_ok=True)
         새파일 = not 기록파일.exists() or 기록파일.stat().st_size == 0
+        if not 새파일:
+            열맞추기()
         try:
             self.f = open(기록파일, "a", encoding="utf-8-sig", newline="")
         except PermissionError:
@@ -90,11 +93,30 @@ class 기록장:
         엑셀기록지만들기()
 
 
+def 열맞추기():
+    """예전 버전 기록지에 새로 생긴 열(바로가기 등)이 없으면, 내용은 그대로 두고 첫 줄(열 이름)만 넓혀요."""
+    try:
+        with open(기록파일, encoding="utf-8-sig", newline="") as f:
+            머리 = next(csv.reader(f), [])
+    except PermissionError:
+        return                                   # 열려 있으면 아래 open 에서 알려 줘요
+    if 머리 == 열 or not all(k in 열 for k in 머리):
+        return
+    행들 = 기록읽기()
+    임시 = 기록파일.with_suffix(".tmp")
+    with open(임시, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=열)
+        w.writeheader()
+        for r in 행들:
+            w.writerow({k: r.get(k) or "" for k in 열})
+    os.replace(임시, 기록파일)
+
+
 def 기록읽기():
     if not 기록파일.exists():
         return []
     with open(기록파일, encoding="utf-8-sig", newline="") as f:
-        return list(csv.DictReader(f))
+        return [{**{k: "" for k in 열}, **{k: v for k, v in r.items() if k is not None}} for r in csv.DictReader(f)]
 
 
 def 엑셀기록지만들기():
@@ -212,22 +234,26 @@ def 확인하기(실행번호=None):
                 문제.append(f"바뀌기 전 이름의 폴더가 남아 있음: {없어야}")
             continue
         if 되돌림:
-            if 작업 == "이동" and not 원래.exists():
+            if 작업 in 옮긴작업 and not 원래.exists():
                 문제.append(f"원래 자리에 없음: {원래}")
-            elif 작업 == "이동" and 지문(원래) != r["지문"]:
+            elif 작업 in 옮긴작업 and 지문(원래) != r["지문"]:
                 문제.append(f"되돌렸지만 내용이 바뀌어 있음: {원래}")
             if 경로따라가기(r["새 위치"], 번호, 변경).exists():
                 문제.append(f"새 위치에 아직 남아 있음: {새}")
+            if 작업 == "바로가기" and r.get("바로가기") and Path(r["바로가기"]).exists():
+                문제.append(f"원래 자리에 바로가기가 남아 있음: {r['바로가기']}")
             continue
         if not 새.exists():
             문제.append(f"새 위치에 없음: {새}")
             continue
         if 지문(새) != r["지문"]:
             문제.append(f"내용이 기록과 다름(옮긴 뒤 고쳐졌거나 손상): {새}")
-        if 작업 == "이동" and 원래.exists():
+        if 작업 in 옮긴작업 and 원래.exists():
             문제.append(f"원래 자리에 같은 이름의 파일이 다시 생김: {원래}")
         if 작업 == "복사" and not 원래.exists():
             문제.append(f"복사한 원본이 사라짐: {원래}")
+        if 작업 == "바로가기" and not (r.get("바로가기") and Path(r["바로가기"]).exists()):
+            문제.append(f"원래 자리에 바로가기가 없음: {원래.parent / (원래.name + '.lnk')}")
 
     분류별 = {}
     if not 되돌림:
@@ -260,6 +286,22 @@ def 빈폴더지우기(루트):
             루트.rmdir()
     except OSError:
         pass
+
+
+def 바로가기지우기(r, 새):
+    """정리할 때 남긴 바로가기를 지워요. 칼퇴비서가 만든 것(옮긴 파일을 가리킴)만 지워요. → 비고 글"""
+    import shortcut
+    링크 = Path(r["바로가기"])
+    if not 링크.exists():
+        return ""
+    대상 = shortcut.대상읽기(링크)
+    if 대상 is None or Path(대상) not in (Path(r["새 위치"]), Path(새)):
+        return " (원래 자리의 바로가기가 다른 곳을 가리켜 남겨 둠)"
+    try:
+        링크.unlink()
+    except OSError as e:
+        return f" (바로가기를 못 지움: {e})"
+    return ""
 
 
 def 되돌리기(실행번호=None, 묻지않기=False):
@@ -298,7 +340,7 @@ def 되돌리기(실행번호=None, 묻지않기=False):
                         결과 = f"실패: {e}"
             elif not 새.exists():
                 결과 = "건너뜀: 새 위치에 파일이 없음"
-            elif 작업 == "이동":
+            elif 작업 in 옮긴작업:
                 if 원래.exists():
                     결과 = "건너뜀: 원래 자리에 다른 파일이 있음(덮어쓰지 않음)"
                 else:
@@ -309,6 +351,8 @@ def 되돌리기(실행번호=None, 묻지않기=False):
                         shutil.move(str(새), str(원래))
                     except OSError as e:
                         결과 = f"실패: {e}"
+                    if 결과 == "완료" and r.get("바로가기"):        # 원래 자리에 남겨 둔 바로가기는 이제 필요 없어요
+                        비고 += 바로가기지우기(r, 새)
             else:
                 if 지문(새) != r["지문"]:
                     결과 = "건너뜀: 복사본이 바뀌어 있음(직접 확인)"
@@ -356,7 +400,7 @@ def 위치찾기(검색어):
             지금, 상태 = Path(r["원래 위치"]), "되돌려서 원래 자리에 있음"
         else:
             지금 = 경로따라가기(r["새 위치"], r["실행번호"], 변경)
-            상태 = f"{r['작업']}됨"
+            상태 = "옮기고 원래 자리에 바로가기 남김" if r["작업"] == "바로가기" else f"{r['작업']}됨"
         if not 지금.exists():
             상태 += " · ⚠ 지금은 그 자리에 없음(사용자가 옮기거나 지웠을 수 있음)"
         결과.append({"원래 이름": r["파일 이름"], "원래 위치": r["원래 위치"], "지금 위치": str(지금),

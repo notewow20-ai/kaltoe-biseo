@@ -5,6 +5,7 @@
 import copy
 import os
 import subprocess
+import sys
 import threading
 import tkinter as tk
 import traceback
@@ -39,6 +40,20 @@ import settings
 노랑 = "#fff4ce"
 노랑글 = "#8a5a00"
 누름 = "#e3e7ed"
+
+def 자원(이름):
+    """아이콘 같은 그림 파일 위치 (exe 로 묶었을 때는 exe 안에 풀린 곳)"""
+    바탕 = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return 바탕 / "assets" / 이름
+
+
+# 정리할 때 고르는 작업 → (단추 위 설명, 실행 단추 글, 확인 창 글)
+작업뜻 = {
+    "이동": ("원본을 새 폴더로 옮겨요 (원래 자리에는 안 남아요)", "이동해서", "원본을 옮겨요"),
+    "복사": ("원본은 그대로 두고 새 폴더에 복사본을 만들어요", "복사해서", "원본은 그대로 두고 복사본을 만들어요"),
+    "바로가기": ("원본을 새 폴더로 옮기고, 원래 자리에는 바로가기를 남겨요 (예전 자리에서도 바로 열 수 있어요)",
+             "바로가기 남기고", "원본을 옮기고 원래 자리에는 바로가기를 남겨요"),
+}
 
 ctk.set_appearance_mode("light")
 ctk.set_default_color_theme("blue")
@@ -247,7 +262,13 @@ class 페이지(ctk.CTkFrame):
             l.bind("<Button-1>", lambda e: 앱.보여주기(클래스))
         글자(왼, 제목, 22, True, height=34).pack(anchor="w")
         if 설명:
-            설명글(왼, 설명, 760, 13).pack(anchor="w")
+            d = 설명글(왼, 설명, 600, 13)
+            d.pack(anchor="w", fill="x")
+
+            def 줄바꿈폭(e, d=d):           # 창 너비에 맞춰 설명이 잘리지 않고 다음 줄로 넘어가게
+                배율 = ctk.ScalingTracker.get_widget_scaling(d)
+                d.configure(wraplength=max(300, int(e.width / 배율) - 10))
+            왼.bind("<Configure>", 줄바꿈폭, add="+")
         self.틀 = 투명(self)
         self.틀.pack(fill="both", expand=True, padx=32, pady=(0, 12))
 
@@ -333,7 +354,13 @@ class 정리하기페이지(페이지):
                 w.dnd_bind("<<DropLeave>>", lambda e: (self.칸.configure(border_color="#c9daf8"), e.action)[1])
             except Exception:
                 pass
-        for c in w.winfo_children():
+        # customtkinter 칸(CTkFrame)은 바탕 그림판(_canvas)을 winfo_children() 에서 숨겨요.
+        # 칸 넓이 대부분이 이 그림판이라, 이것까지 등록해야 칸 어디에 놓아도 받아요. (예전엔 가운데 글자 위에서만 됐어요)
+        아이들 = list(w.winfo_children())
+        숨은 = getattr(w, "_canvas", None)
+        if isinstance(숨은, tk.Widget) and 숨은 not in 아이들:
+            아이들.append(숨은)
+        for c in 아이들:
             self.등록(c)
 
     def 고르기(self):
@@ -345,8 +372,8 @@ class 정리하기페이지(페이지):
         self.칸.configure(border_color="#c9daf8")
         경로들 = [Path(x) for x in self.tk.splitlist(e.data)]
         폴더들 = [str(p) for p in 경로들 if p.is_dir()]
-        if not 폴더들:
-            messagebox.showinfo("칼퇴비서", "파일이 아니라 폴더를 끌어다 놓아 주세요.")
+        if not 폴더들:                       # 알림 창은 끌어 놓기가 끝난 뒤에 (안 그러면 탐색기가 창을 닫을 때까지 멈춰요)
+            self.앱.after(10, lambda: messagebox.showinfo("칼퇴비서", "파일이 아니라 폴더를 끌어다 놓아 주세요."))
             return e.action
         self.앱.after(10, lambda: self.앱.보여주기(미리보기페이지, 폴더들))
         return e.action
@@ -400,9 +427,9 @@ class 미리보기페이지(페이지):
         self.실행버튼.pack(side="right")
         단추(아래, "뒤로", lambda: 앱.보여주기(정리하기페이지), width=70, height=38).pack(side="right", padx=8)
         self.작업 = tk.StringVar(value="이동")
-        고르기단추(아래, ["이동", "복사"], self.작업, lambda v: self.작업바뀜(), 폭=84, 높이=40).pack(side="right", padx=8)
-        self.작업설명 = 글자(아래, "", 12, 색=흐림, justify="right")
-        self.작업설명.pack(side="right", padx=(0, 4))
+        고르기단추(아래, list(작업뜻), self.작업, lambda v: self.작업바뀜(), 폭=86, 높이=40).pack(side="right", padx=8)
+        self.작업설명 = 글자(self.틀, "", 12, 색=흐림, justify="right", anchor="e", height=20)  # 창이 좁아도 안 가려지게 단추 위 한 줄에
+        self.작업설명.pack(side="bottom", fill="x", pady=(6, 0))
 
         # ── 고른 줄의 자세한 판단 근거 ──
         자세틀 = ctk.CTkFrame(self.틀, fg_color=강조연, corner_radius=10)
@@ -459,9 +486,7 @@ class 미리보기페이지(페이지):
                 f"{앞} {h['이유']}".strip())
 
     def 작업바뀜(self):
-        작업 = self.작업.get()
-        self.작업설명.configure(text="원본을 새 폴더로 옮겨요 (원래 자리에는 안 남아요)" if 작업 == "이동"
-                             else "원본은 그대로 두고 새 폴더에 복사본을 만들어요")
+        self.작업설명.configure(text=작업뜻[self.작업.get()][0])
         self.요약갱신()
 
     def 자세히보이기(self):
@@ -517,7 +542,7 @@ class 미리보기페이지(페이지):
         self.숫자["확인"].configure(text=f"{확인}")
         self.숫자["뺌"].configure(text=f"{len(h) - 넣음}")
         self.숫자["그대로"].configure(text=f"{len(self.계획['제외'])}")
-        self.실행버튼.configure(text=f"▶  {넣음}개 {self.작업.get()}해서 정리", state="normal" if 넣음 else "disabled")
+        self.실행버튼.configure(text=f"▶  {넣음}개 {작업뜻[self.작업.get()][1]} 정리", state="normal" if 넣음 else "disabled")
 
     def 넣고빼기(self):
         if not self.계획:
@@ -535,7 +560,7 @@ class 미리보기페이지(페이지):
         작업 = self.작업.get()
         if not 넣음:
             return
-        뜻 = "원본을 옮겨요" if 작업 == "이동" else "원본은 그대로 두고 복사본을 만들어요"
+        뜻 = 작업뜻[작업][2]
         if not messagebox.askyesno("칼퇴비서", f"{넣음}개 파일을 [{작업}]할까요?  ({뜻})\n\n보낼 곳: {self.계획['보낼폴더']}\n\n"
                                             "모든 과정이 기록지에 남고, '되돌리기'로 언제든 원래대로 돌릴 수 있어요."):
             return
@@ -668,17 +693,17 @@ class 찾기페이지(페이지):
             messagebox.showinfo("칼퇴비서", "기록에서 찾지 못했어요.")
 
 
-# ═══════════════════════ 기록 · 인수인계 ═══════════════════════
+# ═══════════════════════ 기록 · 폴더지도(인수인계) ═══════════════════════
 class 기록페이지(페이지):
-    메뉴 = "기록 · 인수인계"
+    메뉴 = "기록 · 폴더지도(인수인계)"
 
     def __init__(self, 앱):
-        super().__init__(앱, "기록 · 인수인계", "옮기고 바꾼 모든 내용은 엑셀 기록지에 남아요. 자리를 옮길 때는 인수인계 목록을 만들어 두세요.")
+        super().__init__(앱, "기록 · 폴더지도(인수인계)", "옮기고 바꾼 모든 내용은 엑셀 기록지에 남아요. 자리를 옮길 때는 폴더지도(인수인계)를 만들어 두세요.")
         for 제목, 설명, 단추들 in (
                 ("📒  기록지", "언제, 어떤 파일을, 어디서 어디로 옮기고 이름을 어떻게 바꿨는지 모두 엑셀 한 장에 남아요.",
                  (("기록지 열기", self.기록지열기, "강조"), ("기록 폴더 열기", self.기록폴더, "보통"))),
-                ("📋  인수인계 목록", "폴더 안의 모든 파일을 폴더·분류·최신본·최근 수정 여부와 함께 엑셀 한 장으로 만들어요.",
-                 (("목록 만들기", self.인수인계, "강조"),))):
+                ("📋  폴더지도(인수인계)", "폴더 안의 모든 파일을 폴더·분류·최신본·최근 수정 여부와 함께 엑셀 한 장으로 만들어요.",
+                 (("폴더지도 만들기", self.인수인계, "강조"),))):
             c = 카드(self.틀)
             c.pack(fill="x", pady=(0, 12))
             글자(c, 제목, 15, True).pack(anchor="w", padx=20, pady=(16, 0))
@@ -702,20 +727,20 @@ class 기록페이지(페이지):
         폴더열기(settings.데이터폴더)
 
     def 인수인계(self):
-        폴더 = filedialog.askdirectory(title="목록을 만들 폴더 고르기", initialdir=self.앱.설정["보낼폴더"])
+        폴더 = filedialog.askdirectory(title="폴더지도를 만들 폴더 고르기", initialdir=self.앱.설정["보낼폴더"])
         if not 폴더:
             return
-        저장 = filedialog.asksaveasfilename(title="목록 저장 위치", defaultextension=".xlsx",
-                                          initialfile=f"인수인계목록_{datetime.now():%y%m%d}.xlsx",
+        저장 = filedialog.asksaveasfilename(title="폴더지도 저장 위치", defaultextension=".xlsx",
+                                          initialfile=f"폴더지도(인수인계)_{datetime.now():%y%m%d}.xlsx",
                                           initialdir=str(settings.문서), filetypes=[("엑셀 파일", "*.xlsx")])
         if not 저장:
             return
-        self.앱.상태.set("인수인계 목록을 만드는 중…")
+        self.앱.상태.set("폴더지도(인수인계)를 만드는 중…")
         앱 = self.앱
 
         def 끝(n):
-            앱.상태알림(f"인수인계 목록을 만들었어요 (파일 {n}개)")
-            if messagebox.askyesno("칼퇴비서", f"파일 {n}개 목록을 만들었어요.\n{저장}\n\n지금 열까요?"):
+            앱.상태알림(f"폴더지도(인수인계)를 만들었어요 (파일 {n}개)")
+            if messagebox.askyesno("칼퇴비서", f"파일 {n}개의 폴더지도(인수인계)를 만들었어요.\n{저장}\n\n지금 열까요?"):
                 열기(저장)
         일하기(앱, lambda: handover.인수인계목록(폴더, 저장), 끝)
 
@@ -1321,8 +1346,12 @@ class 앱(*_바탕):
             except Exception:
                 globals()["끌어놓기"] = False
         self.title("칼퇴비서 — 업무 파일 정리")
-        self.geometry("1180x760")
-        self.minsize(1000, 660)
+        self.geometry("1040x690")
+        self.minsize(1000, 600)        # 이보다 좁으면 미리보기 아래 단추가 가려져요
+        try:
+            self.iconbitmap(default=str(자원("icon.ico")))     # 창 왼쪽 위·작업 표시줄 아이콘
+        except Exception:
+            pass
         self.configure(fg_color=배경)
         self.설정 = settings.불러오기()
         self.바쁨 = False
@@ -1345,14 +1374,23 @@ class 앱(*_바탕):
         스타일.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
 
         # ── 사이드바 ──
-        옆 = ctk.CTkFrame(self, fg_color=옆색, corner_radius=0, width=210)
+        옆 = ctk.CTkFrame(self, fg_color=옆색, corner_radius=0, width=226)
         옆.pack(side="left", fill="y")
         옆.pack_propagate(False)
         머리 = 투명(옆)
         머리.configure(fg_color=옆색)
         머리.pack(fill="x", padx=18, pady=(22, 18))
-        글자(머리, "칼퇴비서", 20, True, height=30).pack(anchor="w")
-        글자(머리, "업무 파일 자동 정리", 11, 색=흐림, height=16).pack(anchor="w")
+        try:
+            from PIL import Image
+            self.로고 = ctk.CTkImage(Image.open(자원("icon.png")), size=(44, 44))
+            ctk.CTkLabel(머리, text="", image=self.로고, width=44, height=44).pack(side="left", padx=(0, 10))
+        except Exception:
+            pass
+        이름칸 = 투명(머리)
+        이름칸.configure(fg_color=옆색)
+        이름칸.pack(side="left", fill="x")
+        글자(이름칸, "칼퇴비서", 20, True, height=30).pack(anchor="w")
+        글자(이름칸, "업무 파일 자동 정리", 11, 색=흐림, height=16).pack(anchor="w")
         self.메뉴단추 = {}
         for 묶음, 항목들 in self.메뉴들:
             if 묶음:
@@ -1394,7 +1432,7 @@ class 앱(*_바탕):
 
 앱.메뉴들 = [
     (None, [("", "정리하기", 정리하기페이지), ("", "되돌리기", 되돌리기페이지),
-            ("", "위치 찾기", 찾기페이지), ("", "기록 · 인수인계", 기록페이지)]),
+            ("", "위치 찾기", 찾기페이지), ("", "기록 · 폴더지도(인수인계)", 기록페이지)]),
     ("설정", [("", "폴더", 폴더페이지), ("", "이름 규칙", 이름규칙페이지), ("", "폴더 구조", 구조페이지),
             ("", "분류 편집", 분류편집페이지), ("", "안전 장치", 안전장치페이지)]),
 ]

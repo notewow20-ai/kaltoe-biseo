@@ -1,2 +1,4 @@
 customtkinter
 tkinterdnd2
+pypdf
+pillow
