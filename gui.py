@@ -905,7 +905,7 @@ class 구조페이지(페이지):
         c = 카드(self.틀)
         c.pack(fill="x", pady=(12, 0))
         글자(c, "분류 방식", 15, True).pack(anchor="w", padx=20, pady=(16, 6))
-        라디오(c, "분류 폴더를 새로 만들어 넣기  (국회 · 예산·결산 · 업무보고 …)", self.방식, "기본분류").pack(anchor="w", padx=20)
+        라디오(c, "분류 폴더를 새로 만들어 넣기  ('분류 편집'의 폴더 모양대로)", self.방식, "기본분류").pack(anchor="w", padx=20)
         라디오(c, "내가 쓰던 기존 폴더에 맞춰 넣기", self.방식, "기존폴더").pack(anchor="w", padx=20, pady=(10, 0))
         설명글(c, "보낼 곳 안의 폴더 이름과 그 안 파일들을 읽고 가장 비슷한 곳에 넣어요.").pack(anchor="w", padx=48)
         줄 = 투명(c)
@@ -929,7 +929,12 @@ class 구조페이지(페이지):
         글자(줄, "연도 표기", 13, True).pack(side="left", padx=(20, 8))
         고르기칸(줄, self.연도, settings.연도표기목록, 읽기만=True, width=100).pack(side="left")
         체크(c, "폴더 이름 앞에 단계 번호 붙이기  (1.국회 › 1.1.국정감사 › 1.1.1.서면질의 …)", self.번호).pack(anchor="w", padx=20, pady=(14, 0))
-        체크(c, "이전 버전(v번호가 더 작은 파일)은 '이전버전' 폴더에 따로 넣기 — 최종본만 눈에 띄게", self.이전).pack(anchor="w", padx=20, pady=(10, 18))
+        체크(c, "이전 버전(v번호가 더 작은 파일)은 '이전버전' 폴더에 따로 넣기 — 최종본만 눈에 띄게", self.이전).pack(anchor="w", padx=20, pady=(10, 0))
+        줄 = 투명(c)
+        줄.configure(fg_color=카드색)
+        줄.pack(fill="x", padx=20, pady=(12, 18))
+        단추(줄, "빈 폴더 미리 만들기", self.빈폴더만들기, width=150, height=30).pack(side="left")
+        설명글(줄, "분류 편집의 폴더(올해 연도 폴더 포함)를 보낼 곳에 빈 폴더로 만들어 둬요. 있는 폴더는 건드리지 않아요.", 600).pack(side="left", padx=12)
 
         for v in (self.방식, self.깊이, self.연도위치, self.번호, self.연도, self.이전, self.기존연도):
             v.trace_add("write", lambda *a: self.예시갱신())
@@ -954,10 +959,18 @@ class 구조페이지(페이지):
         if v["분류방식"] == "기존폴더":
             부분 = ["(가장 비슷한 기존 폴더)"] + ([연] if v["기존폴더_연도폴더"] else [])
         else:
-            이름들 = ["국회", "국정감사", "서면질의", "답변서", "최종제출본"][:v["분류깊이"]]
-            부분 = [f"{'.'.join(['1'] * (i + 1))}.{x}" if v["번호붙이기"] else x for i, x in enumerate(이름들)]
-            if v["연도위치"] >= 0:
+            s = self.앱.설정
+            c = settings.분류찾기(s, "국회") or next((c for c in s["분류"] if c["하위"] and not c.get("특수")), None)
+            노드, 이름들 = c, []
+            while 노드 is not None and len(이름들) < v["분류깊이"]:
+                이름들.append(노드["폴더이름"])
+                노드 = next((h for h in 노드["하위"] if h["하위"] and not h.get("연도없음")), None) or \
+                    next((h for h in 노드["하위"] if not h.get("연도없음")), None)
+            이름들 = 이름들 or ["국회"]
+            부분 = [f"{'.'.join(['1'] * (i + 1))}.{organize.번호떼기(x)}" if v["번호붙이기"] else x for i, x in enumerate(이름들)]
+            if v["연도위치"] >= 0 and (c or {}).get("연도", True) is not False:
                 부분.insert(min(v["연도위치"], len(부분)), 연)
+            부분 = [x for x in (c or {}).get("상위", [])] + 부분
         self.예시.set("보낼 곳  ›  " + "  ›  ".join(부분) + ("  ›  이전버전" if v["이전버전따로"] else "") + "  ›  파일")
 
     def 읽어보기(self):
@@ -972,6 +985,22 @@ class 구조페이지(페이지):
     def 저장(self):
         self.앱.설정.update(self.값들())
         self.앱.저장하기("폴더 구조를 저장했어요")
+
+    def 빈폴더만들기(self):
+        self.저장()
+        organize.설정다시읽기()
+        목록 = organize.빈폴더트리()
+        루트 = self.앱.설정["보낼폴더"]
+        보기 = "\n".join("\\".join(x) for x in 목록[:25]) + ("\n…" if len(목록) > 25 else "")
+        if not messagebox.askyesno("칼퇴비서", f"보낼 곳에 빈 폴더 {len(목록)}개를 만들까요? (이미 있는 폴더는 그대로예요)\n{루트}\n\n{보기}"):
+            return
+        try:
+            새, 있던 = organize.빈폴더트리만들기(루트)
+        except OSError as e:
+            messagebox.showwarning("칼퇴비서", f"폴더를 만들지 못했어요:\n{e}")
+            return
+        messagebox.showinfo("칼퇴비서", f"빈 폴더 {새}개를 만들었어요." + (f" ({있던}개는 이미 있었어요)" if 있던 else ""))
+        열기(Path(루트))
 
 
 # ═══════════════════════ 설정 › 분류 편집 (계속 적용) ═══════════════════════
@@ -1018,7 +1047,7 @@ class 분류편집페이지(페이지):
         단추(안, "+ 대분류 추가", self.대분류추가).pack(fill="x", pady=2)
         단추(안, "+ 하위 분류 추가 (고른 분류 안에)", self.하위추가).pack(fill="x", pady=2)
         단추(안, "− 고른 분류 지우기", self.지우기).pack(fill="x", pady=2)
-        단추(안, "기본 분류로 되돌리기", self.기본값, "조용").pack(fill="x", pady=(8, 0))
+        단추(안, "기본 분류로 되돌리기 (폴더트리 / 예전)", self.기본값, "조용").pack(fill="x", pady=(8, 0))
         self.채우기()
 
     # ── 표 채우기 ──
@@ -1036,12 +1065,15 @@ class 분류편집페이지(페이지):
                 continue
             iid = f"c|{c['id']}"
             단어 = "(특별 분류)" if c.get("특수") else ", ".join(c["단어"])
-            self.표.insert("", "end", iid=iid, text=organize.분류폴더이름(c["id"], s), values=(단어,), open=iid in 열린)
+            self.표.insert("", "end", iid=iid, text=" › ".join(organize.상위폴더(c["id"], s) + [organize.분류폴더이름(c["id"], s)]),
+                          values=(단어,), open=iid in 열린)
             self.하위넣기(iid, c["id"], c, [], organize.대분류번호(c["id"], s), 열린)
         self.표.insert("", "end", iid="r|", text=s["확인필요폴더이름"], values=("(분류하지 않고 확인이 필요한 파일)",), open=True)
         for id in settings.확인필요종류:
             c = settings.분류찾기(s, id)
-            self.표.insert("r|", "end", iid=f"c|{id}", text=c["폴더이름"], values=("(특별 분류)",))
+            위 = organize.상위폴더(id, s)
+            self.표.insert("r|", "end", iid=f"c|{id}", text=c["폴더이름"],
+                          values=(f"(특별 분류 · {' › '.join(위)} 안에 만들어요)" if 위 else "(특별 분류)",))
         if 고를 and self.표.exists(고를):
             self.표.see(고를)
             self.표.selection_set(고를)
@@ -1122,7 +1154,7 @@ class 분류편집페이지(페이지):
             옛 = 노드["폴더이름"]
             if 새 != 옛 and self.디스크도.get():
                 if id in settings.확인필요종류:
-                    바꿀것 += [(p, p.with_name(새)) for p in organize.확인필요폴더찾기(옛)]
+                    바꿀것 += [(p, p.with_name(새)) for p in organize.확인필요폴더찾기(옛, id)]
                 else:
                     번호 = organize.대분류번호(id) + "".join(f".{i + 1}" for i in 인덱스)
                     새표시 = organize.표시이름(번호, 새)
@@ -1229,11 +1261,18 @@ class 분류편집페이지(페이지):
         self.채우기()
 
     def 기본값(self):
-        if messagebox.askyesno("칼퇴비서", "분류 폴더 이름과 단어, 단계를 모두 처음 상태로 되돌릴까요?\n(보낼 곳의 폴더 이름은 바뀌지 않아요)"):
-            self.앱.설정["분류"] = copy.deepcopy(settings.기본분류)
-            self.앱.설정["확인필요폴더이름"] = "확인필요"
-            self.앱.저장하기("기본 분류로 되돌렸어요")
-            self.채우기()
+        답 = messagebox.askyesnocancel(
+            "칼퇴비서", "어떤 기본 분류로 되돌릴까요? 지금 분류 폴더 이름과 단어, 단계가 모두 바뀌어요.\n\n"
+                       "[예]  폴더트리 — 00_업무허브 · 11_사업1 · 20_법령 · 30_재정 · 40_국회 …\n"
+                       "[아니요]  예전 분류 — 국회 · 예산·결산 · 업무보고 … (버전3까지)\n\n"
+                       "연도 폴더 위치·번호 붙이기·확인필요 폴더 이름도 그 분류에 맞게 바뀌어요.\n"
+                       "(보낼 곳에 이미 있는 폴더는 바뀌지 않아요)")
+        if 답 is None:
+            return
+        틀 = "폴더트리" if 답 else "예전"
+        settings.분류틀적용(self.앱.설정, 틀)
+        self.앱.저장하기(f"{'폴더트리' if 답 else '예전'} 분류로 되돌렸어요")
+        self.채우기()
 
 
 # ═══════════════════════ 설정 › 안전 장치 (켜고 끄기 목록) ═══════════════════════
