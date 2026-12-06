@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+*.exe
+배포/
+배포_폴더/
+정리결과/
+정리기록/
+testfolder/
