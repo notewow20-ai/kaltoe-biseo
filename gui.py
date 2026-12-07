@@ -4,6 +4,7 @@
 #   (예전 디자인은 gui_이전디자인.py 에 그대로 남아 있어요)
 import copy
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -333,7 +334,7 @@ class 정리하기페이지(페이지):
 
         아래 = 투명(self.틀)
         아래.pack(fill="x", pady=(16, 0))
-        설명글(아래, f"보낼 곳  {짧게(s['보낼폴더'], 80)}").pack(side="left")
+        설명글(아래, f"정리한 곳  {짧게(s['보낼폴더'], 80)}").pack(side="left")
         단추(아래, "열기", lambda: 폴더열기(s["보낼폴더"]), "조용", width=50, height=26).pack(side="left", padx=4)
 
     def 타일(self, 부모, 칸, 이름, 값, 덧글):
@@ -467,7 +468,7 @@ class 미리보기페이지(페이지):
     def 하위바꾸기(self):
         if self.하위.get() and not messagebox.askyesno(
                 "칼퇴비서", "하위 폴더 안의 파일까지 모두 새 규칙으로 옮겨요.\n"
-                           "이미 정리해 둔 폴더를 고르면 그 구조가 바뀔 수 있어요. (보낼 곳 안은 건드리지 않아요)\n\n계속할까요?"):
+                           "이미 정리해 둔 폴더를 고르면 그 구조가 바뀔 수 있어요. (정리한 곳 안은 건드리지 않아요)\n\n계속할까요?"):
             self.하위.set(False)
             return
         self.앱.설정["하위폴더포함"] = self.하위.get()
@@ -561,7 +562,7 @@ class 미리보기페이지(페이지):
         if not 넣음:
             return
         뜻 = 작업뜻[작업][2]
-        if not messagebox.askyesno("칼퇴비서", f"{넣음}개 파일을 [{작업}] 방식으로 정리할까요?  ({뜻})\n\n보낼 곳: {self.계획['보낼폴더']}\n\n"
+        if not messagebox.askyesno("칼퇴비서", f"{넣음}개 파일을 [{작업}] 방식으로 정리할까요?  ({뜻})\n\n정리한 곳: {self.계획['보낼폴더']}\n\n"
                                             "모든 과정이 기록지에 남고, '되돌리기'로 언제든 원래대로 돌릴 수 있어요."):
             return
         self.실행버튼.configure(state="disabled")
@@ -745,12 +746,12 @@ class 기록페이지(페이지):
         일하기(앱, lambda: handover.인수인계목록(폴더, 저장), 끝)
 
 
-# ═══════════════════════ 설정 › 폴더 ═══════════════════════
+# ═══════════════════════ 설정하기 › 폴더 구분 ═══════════════════════
 class 폴더페이지(페이지):
-    메뉴 = "폴더"
+    메뉴 = "폴더 구분"
 
     def __init__(self, 앱):
-        super().__init__(앱, "폴더", "어디의 파일을 정리해서 어디로 보낼지 정해요.")
+        super().__init__(앱, "폴더 구분", "어디의 파일을 정리해서, 정리한 파일을 어디에 둘지 정해요.")
         s = 앱.설정
         c = 카드(self.틀)
         c.pack(fill="x")
@@ -772,11 +773,11 @@ class 폴더페이지(페이지):
         self.하위 = tk.BooleanVar(value=s["하위폴더포함"])
         체크(c, "하위 폴더 안의 파일까지 정리하기", self.하위).pack(anchor="w", padx=20, pady=(14, 0))
         설명글(c, "끄면 폴더 '바로 안'의 파일만 정리해요 (바탕 화면에 권장). 켜면 이미 정리해 둔 하위 폴더의 파일도 새 규칙으로 옮겨져요. "
-                 "보낼 곳 안과 ☆·진행중 폴더는 건드리지 않아요.", 800).pack(anchor="w", padx=48, pady=(0, 16))
+                 "정리한 곳 안과 ☆·진행중 폴더는 건드리지 않아요.", 800).pack(anchor="w", padx=48, pady=(0, 16))
 
         c = 카드(self.틀)
         c.pack(fill="x", pady=(12, 0))
-        글자(c, "보낼 곳", 15, True).pack(anchor="w", padx=20, pady=(16, 0))
+        글자(c, "정리한 곳", 15, True).pack(anchor="w", padx=20, pady=(16, 0))
         설명글(c, "정리한 파일이 들어갈 폴더예요. '내 기존 폴더에 맞춰 넣기'를 쓰려면 평소 쓰던 업무 폴더로 정하세요.", 800).pack(anchor="w", padx=20)
         줄 = 투명(c)
         줄.configure(fg_color=카드색)
@@ -801,7 +802,7 @@ class 폴더페이지(페이지):
             self.목록.delete(i)
 
     def 보낼고르기(self):
-        p = filedialog.askdirectory(title="보낼 폴더 고르기")
+        p = filedialog.askdirectory(title="정리한 파일을 둘 폴더 고르기")
         if p:
             self.보낼.set(str(Path(p)))
 
@@ -812,12 +813,12 @@ class 폴더페이지(페이지):
         self.앱.저장하기("폴더 설정을 저장했어요")
 
 
-# ═══════════════════════ 설정 › 이름 규칙 ═══════════════════════
+# ═══════════════════════ 설정하기 › 파일 이름 규칙 ═══════════════════════
 class 이름규칙페이지(페이지):
-    메뉴 = "이름 규칙"
+    메뉴 = "파일 이름 규칙"
 
     def __init__(self, 앱):
-        super().__init__(앱, "이름 규칙", "정리한 파일에 붙일 새 이름의 모양을 정해요.")
+        super().__init__(앱, "파일 이름 규칙", "정리한 파일에 붙일 새 이름의 모양을 정해요.")
         s = 앱.설정
         self.형식 = tk.StringVar(value=s["이름형식"])
         self.자릿수 = tk.IntVar(value=s["날짜자릿수"])
@@ -877,15 +878,15 @@ class 이름규칙페이지(페이지):
 
     def 저장(self):
         self.앱.설정.update(self.값들())
-        self.앱.저장하기("이름 규칙을 저장했어요")
+        self.앱.저장하기("파일 이름 규칙을 저장했어요")
 
 
-# ═══════════════════════ 설정 › 폴더 구조 · 분류 방식 ═══════════════════════
+# ═══════════════════════ 설정하기 › 폴더 구조 옵션 ═══════════════════════
 class 구조페이지(페이지):
-    메뉴 = "폴더 구조"
+    메뉴 = "폴더 구조 옵션"
 
     def __init__(self, 앱):
-        super().__init__(앱, "폴더 구조", "정리한 파일을 어떤 폴더 모양으로 넣을지 정해요.")
+        super().__init__(앱, "폴더 구조 옵션", "정리한 파일을 어떤 폴더 모양으로 넣을지 정해요.")
         s = 앱.설정
         self.방식 = tk.StringVar(value=s["분류방식"])
         self.깊이 = tk.StringVar(value=f"{s['분류깊이']}단계")
@@ -905,9 +906,9 @@ class 구조페이지(페이지):
         c = 카드(self.틀)
         c.pack(fill="x", pady=(12, 0))
         글자(c, "분류 방식", 15, True).pack(anchor="w", padx=20, pady=(16, 6))
-        라디오(c, "분류 폴더를 새로 만들어 넣기  ('분류 편집'의 폴더 모양대로)", self.방식, "기본분류").pack(anchor="w", padx=20)
+        라디오(c, "분류 폴더를 새로 만들어 넣기  ('폴더 구조 편집'의 폴더 모양대로)", self.방식, "기본분류").pack(anchor="w", padx=20)
         라디오(c, "내가 쓰던 기존 폴더에 맞춰 넣기", self.방식, "기존폴더").pack(anchor="w", padx=20, pady=(10, 0))
-        설명글(c, "보낼 곳 안의 폴더 이름과 그 안 파일들을 읽고 가장 비슷한 곳에 넣어요.").pack(anchor="w", padx=48)
+        설명글(c, "정리한 곳 안의 폴더 이름과 그 안 파일들을 읽고 가장 비슷한 곳에 넣어요.").pack(anchor="w", padx=48)
         줄 = 투명(c)
         줄.configure(fg_color=카드색)
         줄.pack(fill="x", padx=48, pady=(4, 16))
@@ -918,7 +919,7 @@ class 구조페이지(페이지):
         c.pack(fill="x", pady=(12, 0))
         글자(c, "새로 만들어 넣을 때의 폴더 구조", 15, True).pack(anchor="w", padx=20, pady=(16, 0))
         설명글(c, "분류는 최대 5단계까지 내려가요 (예: 국회 › 국정감사 › 서면질의 › 답변서 › 최종제출본). "
-                 "맞는 단어가 없는 단계는 만들지 않아요. 단계별 분류와 단어는 '분류 편집'에서 바꿀 수 있어요.", 820).pack(anchor="w", padx=20)
+                 "맞는 단어가 없는 단계는 만들지 않아요. 단계별 분류와 단어는 '폴더 구조 편집'에서 바꿀 수 있어요.", 820).pack(anchor="w", padx=20)
         줄 = 투명(c)
         줄.configure(fg_color=카드색)
         줄.pack(fill="x", padx=20, pady=(10, 0))
@@ -934,7 +935,7 @@ class 구조페이지(페이지):
         줄.configure(fg_color=카드색)
         줄.pack(fill="x", padx=20, pady=(12, 18))
         단추(줄, "빈 폴더 미리 만들기", self.빈폴더만들기, width=150, height=30).pack(side="left")
-        설명글(줄, "분류 편집의 폴더(올해 연도 폴더 포함)를 보낼 곳에 빈 폴더로 만들어 둬요. 있는 폴더는 건드리지 않아요.", 600).pack(side="left", padx=12)
+        설명글(줄, "폴더 구조 편집의 폴더(올해 연도 폴더 포함)를 정리한 곳에 빈 폴더로 만들어 둬요. 있는 폴더는 건드리지 않아요.", 600).pack(side="left", padx=12)
 
         for v in (self.방식, self.깊이, self.연도위치, self.번호, self.연도, self.이전, self.기존연도):
             v.trace_add("write", lambda *a: self.예시갱신())
@@ -971,20 +972,20 @@ class 구조페이지(페이지):
             if v["연도위치"] >= 0 and (c or {}).get("연도", True) is not False:
                 부분.insert(min(v["연도위치"], len(부분)), 연)
             부분 = [x for x in (c or {}).get("상위", [])] + 부분
-        self.예시.set("보낼 곳  ›  " + "  ›  ".join(부분) + ("  ›  이전버전" if v["이전버전따로"] else "") + "  ›  파일")
+        self.예시.set("정리한 곳  ›  " + "  ›  ".join(부분) + ("  ›  이전버전" if v["이전버전따로"] else "") + "  ›  파일")
 
     def 읽어보기(self):
         학습 = organize.폴더학습(Path(self.앱.설정["보낼폴더"]))
         이름들 = ["\\".join(h["rel"]) for h in 학습["후보"]]
         if not 이름들:
-            messagebox.showinfo("칼퇴비서", f"보낼 곳에 하위 폴더가 없어요:\n{self.앱.설정['보낼폴더']}")
+            messagebox.showinfo("칼퇴비서", f"정리한 곳에 하위 폴더가 없어요:\n{self.앱.설정['보낼폴더']}")
         else:
             messagebox.showinfo("칼퇴비서", f"폴더 {len(이름들)}개를 읽었어요:\n\n" + "\n".join(이름들[:40]) +
                                 ("\n…" if len(이름들) > 40 else ""))
 
     def 저장(self):
         self.앱.설정.update(self.값들())
-        self.앱.저장하기("폴더 구조를 저장했어요")
+        self.앱.저장하기("폴더 구조 옵션을 저장했어요")
 
     def 빈폴더만들기(self):
         self.저장()
@@ -992,7 +993,7 @@ class 구조페이지(페이지):
         목록 = organize.빈폴더트리()
         루트 = self.앱.설정["보낼폴더"]
         보기 = "\n".join("\\".join(x) for x in 목록[:25]) + ("\n…" if len(목록) > 25 else "")
-        if not messagebox.askyesno("칼퇴비서", f"보낼 곳에 빈 폴더 {len(목록)}개를 만들까요? (이미 있는 폴더는 그대로예요)\n{루트}\n\n{보기}"):
+        if not messagebox.askyesno("칼퇴비서", f"정리한 곳에 빈 폴더 {len(목록)}개를 만들까요? (이미 있는 폴더는 그대로예요)\n{루트}\n\n{보기}"):
             return
         try:
             새, 있던 = organize.빈폴더트리만들기(루트)
@@ -1003,16 +1004,19 @@ class 구조페이지(페이지):
         열기(Path(루트))
 
 
-# ═══════════════════════ 설정 › 분류 편집 (계속 적용) ═══════════════════════
+# ═══════════════════════ 설정하기 › 폴더 구조 편집 (계속 적용) ═══════════════════════
 class 분류편집페이지(페이지):
-    메뉴 = "분류 편집"
+    메뉴 = "폴더 구조 편집"
     찾는곳 = {1: "내용 전체에서 단어가 나온 횟수를 세어 가장 많은 분류로 가요.",
               2: "제목(파일 이름·첫 3줄)에서 먼저 찾고, 없으면 본문 전체에서 찾아요.",
               3: "제목(파일 이름·첫 3줄)에서만 찾아요."}
 
     def __init__(self, 앱):
-        super().__init__(앱, "분류 편집", "분류는 5단계까지 둘 수 있어요. 같은 단계에서는 위에 있는 분류부터 맞춰 보고, "
-                                          "번호도 이 순서대로 붙어요.")
+        self.정렬 = not 앱.설정.get("번호붙이기")      # 폴더트리처럼 이름에 번호가 있으면 이름 순서대로 보여 줘요
+        super().__init__(앱, "폴더 구조 편집",
+                         "분류는 5단계까지 둘 수 있어요. 폴더는 이름 앞 번호 순서대로, 정리한 곳에 생기는 모양 그대로 보여요. "
+                         "같은 단계에서 어느 분류부터 맞춰 볼지는 '먼저 / 나중에 맞춰 보기'로 정해요." if self.정렬 else
+                         "분류는 5단계까지 둘 수 있어요. 같은 단계에서는 위에 있는 분류부터 맞춰 보고, 번호도 이 순서대로 붙어요.")
         본 = 투명(self.틀)
         본.pack(fill="both", expand=True)
         오른 = 카드(본, width=340)
@@ -1023,10 +1027,10 @@ class 분류편집페이지(페이지):
         self.표.configure(selectmode="browse")
         self.표.bind("<<TreeviewSelect>>", lambda e: self.골랐을때())
 
-        안 = 투명(오른)
-        안.configure(fg_color=카드색)
-        안.pack(fill="both", expand=True, padx=18, pady=16)
-        self.위치글 = 글자(안, "왼쪽에서 분류를 고르세요.", 12, 색=강조, justify="left", anchor="w", wraplength=300)
+        # 창이 낮아도 아래 단추까지 닿게 오른쪽 칸은 굴려 볼 수 있어요
+        안 = ctk.CTkScrollableFrame(오른, fg_color=카드색, scrollbar_button_color=테두리, corner_radius=0)
+        안.pack(fill="both", expand=True, padx=(18, 4), pady=12)
+        self.위치글 = 글자(안, "왼쪽에서 분류를 고르세요.", 12, 색=강조, justify="left", anchor="w", wraplength=280)
         self.위치글.pack(fill="x")
         글자(안, "폴더 이름", 13, True, height=22).pack(anchor="w", pady=(8, 0))
         self.이름 = tk.StringVar()
@@ -1036,14 +1040,14 @@ class 분류편집페이지(페이지):
                                  corner_radius=8, text_color=글색, wrap="word")
         self.단어.pack(fill="x", pady=(4, 0))
         self.디스크도 = tk.BooleanVar(value=True)
-        체크(안, "보낼 곳의 같은 폴더 이름도 함께 바꾸기\n(기록되고 되돌릴 수 있어요)", self.디스크도).pack(anchor="w", pady=(8, 0))
+        체크(안, "정리한 곳의 같은 폴더 이름도 함께 바꾸기\n(기록되고 되돌릴 수 있어요)", self.디스크도).pack(anchor="w", pady=(8, 0))
         단추(안, "✔  적용", self.적용, "강조", height=36).pack(fill="x", pady=(10, 0))
         ctk.CTkFrame(안, height=1, fg_color=테두리).pack(fill="x", pady=12)
         줄 = 투명(안)
         줄.configure(fg_color=카드색)
         줄.pack(fill="x", pady=2)
-        단추(줄, "↑  위로", lambda: self.옮기기(-1), width=145).pack(side="left")
-        단추(줄, "↓  아래로", lambda: self.옮기기(1), width=145).pack(side="right")
+        단추(줄, "↑  먼저 맞춰 보기" if self.정렬 else "↑  위로", lambda: self.옮기기(-1), width=145).pack(side="left")
+        단추(줄, "↓  나중에 맞춰 보기" if self.정렬 else "↓  아래로", lambda: self.옮기기(1), width=145).pack(side="right")
         단추(안, "+ 대분류 추가", self.대분류추가).pack(fill="x", pady=2)
         단추(안, "+ 하위 분류 추가 (고른 분류 안에)", self.하위추가).pack(fill="x", pady=2)
         단추(안, "− 고른 분류 지우기", self.지우기).pack(fill="x", pady=2)
@@ -1057,44 +1061,121 @@ class 분류편집페이지(페이지):
             yield from self.모든항목(i)
 
     def 채우기(self, 고를=None):
+        """정리한 곳에 생기는 폴더 모양 그대로 보여 줘요. 상위 폴더가 같은 분류(70_부서공통 › 01_업무보고 …)는
+        그 폴더 안에 묶고, 특별 분류(양식·기타·보관기간 지난 자료)도 만들어지는 폴더 안에 넣어요."""
         열린 = {i for i in self.모든항목() if self.표.item(i, "open")}
         self.표.delete(*self.표.get_children())
         s = self.앱.설정
-        for c in s["분류"]:
-            if c["id"] in settings.확인필요종류:
+        self.경로iid = {}                    # (폴더 이름, …) → 표의 줄
+        self.얹힘 = {}                       # 표의 줄 → 그 폴더로 들어가는 다른 분류 id 들 (예: 01_사업계획 ← '계획')
+        특별 = [c for c in s["분류"] if c["id"] not in settings.확인필요종류 and c.get("특수")]
+        보통 = [c for c in s["분류"] if c["id"] not in settings.확인필요종류 and not c.get("특수")]
+        if self.정렬:
+            보통.sort(key=lambda c: organize.상위폴더(c["id"], s) + [c["폴더이름"]])
+        for c in 보통 + 특별:
+            위 = organize.상위폴더(c["id"], s)
+            if self.얹기(tuple(위 + [c["폴더이름"]]), c):
                 continue
+            부모 = self.부모찾기(위, 열린)
             iid = f"c|{c['id']}"
+            이름 = organize.분류폴더이름(c["id"], s)
             단어 = "(특별 분류)" if c.get("특수") else ", ".join(c["단어"])
-            self.표.insert("", "end", iid=iid, text=" › ".join(organize.상위폴더(c["id"], s) + [organize.분류폴더이름(c["id"], s)]),
-                          values=(단어,), open=iid in 열린)
-            self.하위넣기(iid, c["id"], c, [], organize.대분류번호(c["id"], s), 열린)
-        self.표.insert("", "end", iid="r|", text=s["확인필요폴더이름"], values=("(분류하지 않고 확인이 필요한 파일)",), open=True)
+            self.표.insert(부모, self.자리(부모, 이름), iid=iid, text=이름, values=(단어,), open=iid in 열린)
+            self.경로iid.setdefault(tuple(위 + [c["폴더이름"]]), iid)
+            self.하위넣기(iid, c["id"], c, [], organize.대분류번호(c["id"], s), 열린, tuple(위 + [c["폴더이름"]]))
+        확인 = s["확인필요폴더이름"]
+        self.표.insert("", self.자리("", 확인), iid="r|", text=확인, values=("(분류하지 않고 확인이 필요한 파일)",), open=True)
         for id in settings.확인필요종류:
             c = settings.분류찾기(s, id)
             위 = organize.상위폴더(id, s)
-            self.표.insert("r|", "end", iid=f"c|{id}", text=c["폴더이름"],
-                          values=(f"(특별 분류 · {' › '.join(위)} 안에 만들어요)" if 위 else "(특별 분류)",))
+            if 위 and self.얹기(tuple(위 + [c["폴더이름"]]), c):
+                continue
+            부모 = self.부모찾기(위, 열린) if 위 else "r|"
+            self.표.insert(부모, self.자리(부모, c["폴더이름"]), iid=f"c|{id}", text=c["폴더이름"],
+                          values=("(특별 분류 · 자동으로 분류하지 않는 파일)",))
+        for iid, ids in self.얹힘.items():       # 합친 줄에는 어떤 내용의 파일이 함께 오는지 보여 줘요
+            덧 = "  ＋ " + ", ".join(f"'{x}' 파일" for x in ids)
+            self.표.item(iid, values=(self.표.item(iid, "values")[0] + 덧,))
         if 고를 and self.표.exists(고를):
             self.표.see(고를)
             self.표.selection_set(고를)
 
-    def 하위넣기(self, 부모iid, id, 노드, 인덱스, 번호, 열린):
+    def 얹기(self, 키, c):
+        """이 분류의 폴더가 이미 표에 있는 폴더(다른 분류 안의 폴더)와 같으면 그 줄에 합쳐요. 합쳤으면 True."""
+        iid = self.경로iid.get(키)
+        if not iid or c["하위"]:
+            return False
+        self.얹힘.setdefault(iid, []).append(c["id"])
+        return True
+
+    def 얹힌분류(self, iid):
+        """그 줄로 들어가는 다른 분류들 (특별 분류는 단어가 없어서 빼요)"""
+        return [settings.분류찾기(self.앱.설정, x) for x in self.얹힘.get(iid, [])]
+
+    def 자리(self, 부모, 이름):
+        """이름 순서대로 끼워 넣을 자리 (폴더트리) / 맨 뒤 (예전 분류)"""
+        if not self.정렬:
+            return "end"
+        for k, i in enumerate(self.표.get_children(부모)):
+            if self.표.item(i, "text") > 이름:
+                return k
+        return "end"
+
+    def 부모찾기(self, 위, 열린):
+        """상위 폴더 경로에 맞는 줄. 그 폴더가 분류가 아니면 묶음 줄(g|…)을 만들어요."""
+        부모 = ""
+        for k in range(len(위)):
+            키 = tuple(위[:k + 1])
+            if 키 not in self.경로iid:
+                iid = "g|" + "/".join(키)
+                self.표.insert(부모, self.자리(부모, 위[k]), iid=iid, text=위[k],
+                              values=("(여러 분류를 묶는 폴더)",), open=iid in 열린)
+                self.경로iid[키] = iid
+            부모 = self.경로iid[키]
+        return 부모
+
+    def 하위넣기(self, 부모iid, id, 노드, 인덱스, 번호, 열린, 경로=()):
         for i, h in enumerate(노드["하위"]):
             n, idx = f"{번호}.{i + 1}", 인덱스 + [i]
             iid = "n|" + id + "|" + "|".join(map(str, idx))
-            self.표.insert(부모iid, "end", iid=iid, text=organize.표시이름(n, h["폴더이름"], self.앱.설정),
+            이름 = organize.표시이름(n, h["폴더이름"], self.앱.설정)
+            self.표.insert(부모iid, self.자리(부모iid, 이름), iid=iid, text=이름,
                           values=(", ".join(h["단어"]),), open=iid in 열린)
-            self.하위넣기(iid, id, h, idx, n, 열린)
+            self.경로iid.setdefault(경로 + (h["폴더이름"],), iid)
+            self.하위넣기(iid, id, h, idx, n, 열린, 경로 + (h["폴더이름"],))
+
+    def 폴더경로(self, id, 인덱스):
+        """분류 id·하위 순번 → 번호 없는 폴더 이름들 (상위 폴더부터)"""
+        c = settings.분류찾기(self.앱.설정, id)
+        경로 = organize.상위폴더(id, self.앱.설정) + [c["폴더이름"]]
+        for i in 인덱스:
+            c = c["하위"][i]
+            경로.append(c["폴더이름"])
+        return 경로
+
+    def 상위바꾸기(self, 옛, 새):
+        """폴더 경로 옛 → 새 로 이름이 바뀌면, 그 안에 만들어지는 분류(상위 폴더)와
+        바로 그 폴더로 들어가는 분류(예: 01_사업계획 ← '계획')도 따라 바꿔요."""
+        for c in self.앱.설정["분류"]:
+            위 = c.get("상위") or []
+            if not 위:
+                continue
+            전체 = 위 + [c["폴더이름"]]
+            if len(전체) >= len(옛) and 전체[:len(옛)] == list(옛):
+                새전체 = list(새) + 전체[len(옛):]
+                c["상위"], c["폴더이름"] = 새전체[:-1], 새전체[-1]
 
     # ── 고른 것 ──
     def 대상(self):
-        """→ (종류, 대분류 id, 하위 순번들)  종류: 'c' 대분류 | 'n' 하위 분류 | 'r' 확인필요 폴더"""
+        """→ (종류, 대분류 id, 하위 순번들)  종류: 'c' 대분류 | 'n' 하위 분류 | 'r' 확인필요 폴더 | 'g' 묶음 폴더(id 자리에 경로)"""
         s = self.표.selection()
         if not s:
             return None, None, []
         종류, *나머지 = s[0].split("|")
         if 종류 == "r":
             return "r", None, []
+        if 종류 == "g":
+            return "g", 나머지[0].split("/"), []
         return 종류, 나머지[0], [int(x) for x in 나머지[1:]]
 
     def 노드(self, id, 인덱스):
@@ -1118,15 +1199,33 @@ class 분류편집페이지(페이지):
             self.단어.configure(state="disabled")
             self.위치글.configure(text="자동으로 분류하지 않는 파일이 모이는 폴더예요.")
             return
+        if 종류 == "g":
+            self.이름.set(id[-1])
+            self.단어.configure(state="disabled")
+            self.위치글.configure(text="여러 분류를 묶는 폴더예요. 단어는 안에 있는 분류마다 정해요. "
+                                     "이름을 바꾸면 안의 분류도 함께 따라가요.")
+            return
         노드 = self.노드(id, 인덱스)
         self.이름.set(노드["폴더이름"])
         self.단어.insert("1.0", ", ".join(노드["단어"]))
+        얹힌 = self.얹힌분류(self.아이디(id, 인덱스))
+        보통얹힌 = [c for c in 얹힌 if not c.get("특수")]
+        for c in 보통얹힌:
+            self.단어.insert("end", f"\n[{c['id']}] " + ", ".join(c["단어"]))
+        덧글 = ""
+        if 얹힌:
+            덧글 = ("\n\n이 폴더에는 " + ", ".join(f"'{c['id']}'" for c in 얹힌) + " 파일도 와요."
+                  + (" [이름] 줄은 그 분류를 정하는 단어예요. 내용에 이 단어가 가장 많으면 그 분류로 봐요." if 보통얹힌 else ""))
         if 노드.get("특수"):
             self.단어.configure(state="disabled")
-            self.위치글.configure(text="특별 분류예요. 이름만 바꿀 수 있어요.")
+            self.위치글.configure(text="특별 분류예요. 이름만 바꿀 수 있어요." + 덧글)
             return
         단계 = len(인덱스) + 1
-        self.위치글.configure(text=f"{단계}단계 분류 · {self.찾는곳[min(단계, 3)]}")
+        순서 = ""
+        if self.정렬 and 인덱스:
+            형제 = self.노드(id, 인덱스[:-1])["하위"]
+            순서 = f" 같은 단계 {len(형제)}개 중 {인덱스[-1] + 1}번째로 맞춰 봐요."
+        self.위치글.configure(text=f"{단계}단계 분류 · {self.찾는곳[min(단계, 3)]}{순서}{덧글}")
 
     # ── 바꾸기 ──
     def 적용(self):
@@ -1137,8 +1236,15 @@ class 분류편집페이지(페이지):
         if not 새 or any(ch in 새 for ch in '\\/:*?"<>|'):
             messagebox.showwarning("칼퇴비서", '폴더 이름이 비었거나 쓸 수 없는 글자(\\ / : * ? " < > |)가 있어요.')
             return
-        단어 = [w.strip() for w in self.단어.get("1.0", "end").replace("\n", ",").split(",") if w.strip()]
+        단어, 얹힌단어 = [], {}
+        for 줄 in self.단어.get("1.0", "end").splitlines():
+            m = re.match(r"^\s*\[(.+?)\]\s*(.*)$", 줄)
+            if m:                                 # [계획] 계획, 방안  → 이 폴더로 들어가는 '계획' 분류의 단어
+                얹힌단어[m.group(1).strip()] = [w.strip() for w in m.group(2).split(",") if w.strip()]
+            else:
+                단어 += [w.strip() for w in 줄.split(",") if w.strip()]
         s = self.앱.설정
+        얹힌 = {c["id"]: c for c in self.얹힌분류(self.표.selection()[0]) if not c.get("특수")}
         organize.설정다시읽기()                      # 바꾸기 전 설정으로 디스크 폴더를 찾기
         바꿀것 = []
         if 종류 == "r":
@@ -1149,9 +1255,20 @@ class 분류편집페이지(페이지):
                     바꿀것.append((루트 / 옛, 루트 / 새))
                 s["확인필요폴더이름"] = 새
             고를 = "r|"
+        elif 종류 == "g":
+            옛경로, 새경로 = id, id[:-1] + [새]
+            if 새 != id[-1]:
+                루트 = Path(s["보낼폴더"])
+                if self.디스크도.get() and 루트.joinpath(*옛경로).is_dir():
+                    바꿀것.append((루트.joinpath(*옛경로), 루트.joinpath(*새경로)))
+                self.상위바꾸기(옛경로, 새경로)
+            고를 = "g|" + "/".join(새경로)
         else:
             노드 = self.노드(id, 인덱스)
             옛 = 노드["폴더이름"]
+            if 새 != 옛:
+                옛경로 = self.폴더경로(id, 인덱스)
+                self.상위바꾸기(옛경로, 옛경로[:-1] + [새])
             if 새 != 옛 and self.디스크도.get():
                 if id in settings.확인필요종류:
                     바꿀것 += [(p, p.with_name(새)) for p in organize.확인필요폴더찾기(옛, id)]
@@ -1162,12 +1279,15 @@ class 분류편집페이지(페이지):
             노드["폴더이름"] = 새
             if not 노드.get("특수"):
                 노드["단어"] = 단어
+            for k, v in 얹힌단어.items():
+                if k in 얹힌:
+                    얹힌[k]["단어"] = v
             고를 = self.아이디(id, 인덱스)
         글 = ""
         if 바꿀것:
             try:
                 번호, 성공, 건너뜀 = movelog.폴더이름바꾸기(바꿀것, s["보낼폴더"])
-                글 = f"\n\n보낼 곳의 폴더 {성공}개 이름도 바꿨어요." + ("".join(f"\n  - {x}" for x in 건너뜀))
+                글 = f"\n\n정리한 곳의 폴더 {성공}개 이름도 바꿨어요." + ("".join(f"\n  - {x}" for x in 건너뜀))
             except RuntimeError as e:
                 messagebox.showwarning("칼퇴비서", str(e))
                 self.앱.설정 = settings.불러오기()
@@ -1198,7 +1318,10 @@ class 분류편집페이지(페이지):
             messagebox.showinfo("칼퇴비서", "순서를 바꿀 분류를 고르세요. (특별 분류는 옮길 수 없어요)")
             return
         목록[i], 목록[j] = 목록[j], 목록[i]
-        self.앱.저장하기("분류 순서를 바꿨어요 — 번호도 순서대로 바뀌어요 (이미 만들어 둔 폴더 이름은 그대로예요)")
+        if self.정렬:
+            self.앱.저장하기("맞춰 보는 순서를 바꿨어요 (폴더 이름과 보이는 순서는 그대로예요)")
+        else:
+            self.앱.저장하기("분류 순서를 바꿨어요 — 번호도 순서대로 바뀌어요 (이미 만들어 둔 폴더 이름은 그대로예요)")
         self.채우기(self.아이디(id, 고를))
 
     def 대분류추가(self):
@@ -1254,6 +1377,9 @@ class 분류편집페이지(페이지):
                     "칼퇴비서", f"'{노드['폴더이름']}' 안의 하위 분류도 함께 지워져요. 지울까요? (이미 정리된 파일은 그대로예요)"):
                 return
             self.노드(id, 인덱스[:-1])["하위"].pop(인덱스[-1])
+        elif 종류 == "g":
+            messagebox.showinfo("칼퇴비서", "여러 분류를 묶는 폴더예요. 안에 있는 분류를 하나씩 지우세요.")
+            return
         else:
             messagebox.showinfo("칼퇴비서", "특별 분류(양식·기타·확인필요)는 지울 수 없어요. 이름만 바꿀 수 있어요.")
             return
@@ -1266,21 +1392,21 @@ class 분류편집페이지(페이지):
                        "[예]  폴더트리 — 00_업무허브 · 11_사업1 · 20_법령 · 30_재정 · 40_국회 …\n"
                        "[아니요]  예전 분류 — 국회 · 예산·결산 · 업무보고 … (버전3까지)\n\n"
                        "연도 폴더 위치·번호 붙이기·확인필요 폴더 이름도 그 분류에 맞게 바뀌어요.\n"
-                       "(보낼 곳에 이미 있는 폴더는 바뀌지 않아요)")
+                       "(정리한 곳에 이미 있는 폴더는 바뀌지 않아요)")
         if 답 is None:
             return
         틀 = "폴더트리" if 답 else "예전"
         settings.분류틀적용(self.앱.설정, 틀)
         self.앱.저장하기(f"{'폴더트리' if 답 else '예전'} 분류로 되돌렸어요")
-        self.채우기()
+        self.앱.보여주기(분류편집페이지)          # 보여 주는 방식(번호 순서 / 맞춰 보는 순서)도 새 분류에 맞게
 
 
-# ═══════════════════════ 설정 › 안전 장치 (켜고 끄기 목록) ═══════════════════════
+# ═══════════════════════ 설정하기 › 안전 장치 옵션 (켜고 끄기 목록) ═══════════════════════
 class 안전장치페이지(페이지):
-    메뉴 = "안전 장치"
+    메뉴 = "안전 장치 옵션"
 
     def __init__(self, 앱):
-        super().__init__(앱, "안전 장치", "조건에 맞는 파일은 분류하지 않고 따로 빼 두거나 건드리지 않아요. 바꾸면 바로 저장돼요.")
+        super().__init__(앱, "안전 장치 옵션", "조건에 맞는 파일은 분류하지 않고 따로 빼 두거나 건드리지 않아요. 바꾸면 바로 저장돼요.")
         s = 앱.설정
         c = 카드(self.틀)
         c.pack(fill="x")
@@ -1432,11 +1558,11 @@ class 앱(*_바탕):
         글자(이름칸, "업무 파일 자동 정리", 11, 색=흐림, height=16).pack(anchor="w")
         self.메뉴단추 = {}
         for 묶음, 항목들 in self.메뉴들:
-            if 묶음:
-                글자(옆, 묶음, 11, 색=아주흐림, height=18).pack(anchor="w", padx=24, pady=(18, 4))
+            if 묶음:                          # 묶음 이름 (설정하기) — 아래 메뉴들이 이 묶음에 속한다는 걸 보이게 크고 굵게
+                글자(옆, 묶음, 15, True, 색=글색, height=24).pack(anchor="w", padx=22, pady=(20, 4))
             for 아이콘, 이름, 클래스 in 항목들:
                 b = 메뉴항목(옆, 아이콘, 이름, lambda k=클래스: self.보여주기(k))
-                b.pack(fill="x", padx=12, pady=1)
+                b.pack(fill="x", padx=(24 if 묶음 else 12, 12), pady=1)    # 묶음 안의 메뉴는 조금 들여 써요
                 self.메뉴단추[이름] = b
 
         # ── 본문 + 아래 상태줄 ──
@@ -1472,8 +1598,9 @@ class 앱(*_바탕):
 앱.메뉴들 = [
     (None, [("", "정리하기", 정리하기페이지), ("", "되돌리기", 되돌리기페이지),
             ("", "위치 찾기", 찾기페이지), ("", "기록 · 폴더지도(인수인계)", 기록페이지)]),
-    ("설정", [("", "폴더", 폴더페이지), ("", "이름 규칙", 이름규칙페이지), ("", "폴더 구조", 구조페이지),
-            ("", "분류 편집", 분류편집페이지), ("", "안전 장치", 안전장치페이지)]),
+    ("설정하기", [("", "폴더 구분", 폴더페이지), ("", "폴더 구조 옵션", 구조페이지),
+              ("", "폴더 구조 편집", 분류편집페이지), ("", "파일 이름 규칙", 이름규칙페이지),
+              ("", "안전 장치 옵션", 안전장치페이지)]),
 ]
 
 
