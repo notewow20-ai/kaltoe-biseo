@@ -67,10 +67,12 @@ def 자리찾기(id, s=None):
             continue
         노드, 지남 = h, []
         for 이름 in 전체[len(앞):]:
-            노드 = next((x for x in 노드["하위"] if x["폴더이름"] == 이름), None)
-            if 노드 is None:
+            찾은 = next(((x, y) for _, x, y in 펼친하위(노드) if x["폴더이름"] == 이름), None)
+            if 찾은 is None:
+                노드 = None
                 break
-            지남.append(노드)
+            노드, 연도노드 = 찾은
+            지남 += ([연도노드] if 연도노드 is not None else []) + [노드]
         if 노드 is not None:
             return h, 지남
     return None
@@ -83,9 +85,48 @@ def 번호떼기(이름):
 
 
 def 표시이름(번호, 이름, s=None):
-    """폴더에 실제로 쓰는 이름"""
+    """폴더에 실제로 쓰는 이름.  '단계 번호 붙이기'를 켜면
+    폴더트리: 이름에 번호가 없는 폴더에만 같은 단계 순서대로 '01_' 모양을 붙여요 (40_국회 › 04_국정감사 › 01_요구자료).
+    예전 분류: 1.국회 › 1.1.국정감사 › 1.1.1.서면질의 처럼 붙여요."""
     s = s or 설정
-    return f"{번호}.{번호떼기(이름)}" if s.get("번호붙이기") and 번호 else 이름
+    if not (s.get("번호붙이기") and 번호):
+        return 이름
+    if s.get("분류틀") == "예전":
+        return f"{번호}.{번호떼기(이름)}"
+    if re.match(r"^\s*\d+[_.)]", 이름):
+        return 이름
+    return f"{int(str(번호).split('.')[-1]):02d}_{이름}"
+
+
+# ─── 연도 폴더 (폴더트리_v3 처럼 분류 안에 '2026년' 같은 단계로 있는 폴더) ───
+#   하위 분류 중 "연도폴더": 0 / -1 / +1 이 있는 노드는 이름이 문서 연도(+ 그 수)로 정해지는 연도 폴더예요.
+#   예) 30_재정 › [지난해] › 09_결산,  [올해] › 07_배정 및 재배정,  [내년] › 01_수요조사
+연도자리 = "\x00연도"
+
+
+def 연도노드인가(n):
+    return isinstance(n, dict) and isinstance(n.get("연도폴더"), int) and not isinstance(n.get("연도폴더"), bool)
+
+
+def 노드폴더(n):
+    """경로에 넣을 이름: 연도 폴더는 나중에 문서 날짜로 바꿀 자리표시('\x00연도+1')"""
+    return f"{연도자리}{n['연도폴더']:+d}" if 연도노드인가(n) else n["폴더이름"]
+
+
+def 연도폴더있음(노드):
+    return any(연도노드인가(h) for h in 노드.get("하위", []))
+
+
+def 펼친하위(노드):
+    """하위 분류를 맞춰 볼 순서대로: 연도 폴더는 그 안의 하위 분류를 그 자리에 펼쳐요.
+    → [(순번, 하위 노드, 거쳐 온 연도 노드 또는 None)]"""
+    결과 = []
+    for i, h in enumerate(노드.get("하위", [])):
+        if 연도노드인가(h):
+            결과 += [(j, x, h) for j, x in enumerate(h["하위"])]
+        else:
+            결과.append((i, h, None))
+    return 결과
 
 
 def 대분류번호(id, s=None):
@@ -121,6 +162,8 @@ def 분류표시경로(id, 인덱스들, s=None):
     노드 = c
     for i in 인덱스들:
         노드 = 노드["하위"][i]
+        if 연도노드인가(노드):
+            continue
         번호.append(str(i + 1))
         결과.append(표시이름(".".join(번호), 노드["폴더이름"], s))
     return 결과
@@ -942,21 +985,25 @@ def 분류경로(분류, 파일, 글):
     줄들 = [l.strip() for l in (글 or "").splitlines() if l.strip()]
     제목범위 = " ".join(줄들[:3]) + " " + 파일.stem
     번호 = [대분류번호(분류)]
-    while len(결과) < 깊이한도 and 노드["하위"]:
+    단계 = 1
+    while 단계 < 깊이한도 and 노드["하위"]:
         찾음 = None
-        for 범위 in ((제목범위, 글 or "") if len(결과) == 1 else (제목범위,)):
-            for i, s in enumerate(노드["하위"]):
+        for 범위 in ((제목범위, 글 or "") if 단계 == 1 else (제목범위,)):
+            for i, s, 연도노드 in 펼친하위(노드):
                 w = next((w for w in s["단어"] if w and w in 범위), None)
                 if w:
-                    찾음 = (i, s, w, 범위 is 제목범위)
+                    찾음 = (i, s, 연도노드, w, 범위 is 제목범위)
                     break
             if 찾음:
                 break
         if not 찾음:
             결과.append((None, None, "더 아래 단계는 맞는 단어가 없어 여기까지", None))
             break
-        i, 노드, w, 제목에서 = 찾음
+        i, 노드, 연도노드, w, 제목에서 = 찾음
+        if 연도노드 is not None:
+            결과.append((노드폴더(연도노드), None, "", 연도노드))
         번호.append(str(i + 1))
+        단계 += 1
         결과.append((표시이름(".".join(번호), 노드["폴더이름"]), 번호떼기(노드["폴더이름"]),
                      f"{'제목' if 제목에서 else '본문'}에 '{w}'", 노드))
     return 결과
@@ -970,8 +1017,17 @@ def 연도넣기(부분, 날짜, 차=0):
 
 
 def 분류연도넣기(분류, 부분, 노드들, 날짜):
-    """분류마다 연도 폴더를 넣을지(연도: False / 연도없음), 몇 해 앞·뒤로 할지(연도차) 따져서 넣어요."""
+    """분류마다 연도 폴더를 넣을지(연도: False / 연도없음), 몇 해 앞·뒤로 할지(연도차) 따져서 넣어요.
+    폴더트리처럼 분류 안에 연도 폴더가 단계로 있으면 그 자리에 문서 연도(± 그 연도 폴더의 수)를 넣어요."""
     c = settings.분류찾기(설정, 분류) or {}
+    끔 = 설정["연도위치"] is None or 설정["연도위치"] < 0
+    if any(x.startswith(연도자리) for x in 부분):
+        return [x for x in 부분 if not x.startswith(연도자리)] if 끔 else \
+            [연도글(날짜, int(x[len(연도자리):])) if x.startswith(연도자리) else x for x in 부분]
+    if 연도폴더있음(c):                  # 아래 단계를 못 찾았을 때: 올해 연도 폴더까지 (00_기본자료로 가면 연도 없이)
+        if 끔 or any(n.get("연도없음") for n in 노드들) or len(부분) > 1:
+            return 부분
+        return 부분[:1] + [연도글(날짜)] + 부분[1:]
     if c.get("연도", True) is False or any(n.get("연도없음") for n in 노드들):
         return 부분
     return 연도넣기(부분, 날짜, sum(int(n.get("연도차", 0) or 0) for n in 노드들))
@@ -983,7 +1039,7 @@ def 전체경로(분류, 부분, 노드들, 날짜):
     자리 = 자리찾기(분류)
     if 자리:
         주인, 지남 = 자리
-        주인부분 = [분류폴더이름(주인["id"])] + [n["폴더이름"] for n in 지남[:-1]] + 부분
+        주인부분 = [분류폴더이름(주인["id"])] + [노드폴더(n) for n in 지남[:-1]] + 부분
         return 상위폴더(주인["id"]) + 분류연도넣기(주인["id"], 주인부분, [주인] + 지남 + list(노드들[1:]), 날짜)
     return 상위폴더(분류) + 분류연도넣기(분류, 부분, 노드들, 날짜)
 
@@ -1095,7 +1151,7 @@ def 폴더부분정하기(f, 분류, 글, 날짜, 버전표시, 학습):
     if 경로[-1][0] is None:
         멈춤 = "  — " + 경로.pop()[2]
     if 설정["분류방식"] == "기존폴더":
-        rel, 점 = 기존폴더찾기(학습, f, 글, 분류, [x[1] for x in 경로[1:]])
+        rel, 점 = 기존폴더찾기(학습, f, 글, 분류, [x[1] for x in 경로[1:] if x[1]])
         if not rel:
             c = settings.분류찾기(설정, "분류못함")
             return [확인, c["폴더이름"] if c else "분류못함"], True, "비슷한 기존 폴더를 찾지 못해 확인필요 폴더로"
@@ -1365,10 +1421,15 @@ def 빈폴더트리(날짜=None):
 
     def 내려가기(분류, 위, 노드들, 노드, 번호):
         for i, h in enumerate(노드["하위"]):
+            if 연도노드인가(h):                  # 연도 폴더는 단계로 세지 않아요
+                경로 = 위 + [노드폴더(h)]
+                경로들.append((분류, 경로, 노드들 + [h]))
+                내려가기(분류, 경로, 노드들 + [h], h, 번호)
+                continue
             n = f"{번호}.{i + 1}"
             경로 = 위 + [표시이름(n, h["폴더이름"], s)]
             경로들.append((분류, 경로, 노드들 + [h]))
-            if len(경로) < s["분류깊이"]:
+            if sum(1 for x in 경로 if not x.startswith(연도자리)) < s["분류깊이"]:
                 내려가기(분류, 경로, 노드들 + [h], h, n)
 
     for c in s["분류"]:

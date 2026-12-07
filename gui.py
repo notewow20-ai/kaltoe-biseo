@@ -295,11 +295,13 @@ class 정리하기페이지(페이지):
         안.configure(fg_color="#f3f7fe")
         안.place(relx=0.5, rely=0.5, anchor="center")
         글자(안, "⇩", 34, 색=강조, height=44).pack()
-        글자(안, "정리할 폴더를 여기에 끌어다 놓으세요" if 끌어놓기 else "여기를 눌러 정리할 폴더를 고르세요",
-           17, True, height=30).pack()
-        글자(안, "또는 눌러서 폴더 고르기  ·  설정은 그대로, 이번에만 정리해요" if 끌어놓기 else "설정은 그대로, 이번에만 정리해요",
-           12, 색=흐림, height=22).pack(pady=(2, 0))
-        self.등록(self.칸)
+        큰글 = 글자(안, "정리할 폴더를 여기에 끌어다 놓으세요", 17, True, height=30)
+        큰글.pack()
+        작은글 = 글자(안, "또는 눌러서 폴더 고르기  ·  설정은 그대로, 이번에만 정리해요", 12, 색=흐림, height=22)
+        작은글.pack(pady=(2, 0))
+        if not self.등록(self.칸):
+            큰글.configure(text="여기를 눌러 정리할 폴더를 고르세요")
+            작은글.configure(text="설정은 그대로, 이번에만 정리해요")
 
         # ── 자주 정리하는 곳 ──
         줄 = 투명(self.틀)
@@ -345,16 +347,19 @@ class 정리하기페이지(페이지):
         글자(t, 덧글, 11, 색=아주흐림, height=16).pack(anchor="w", padx=16, pady=(0, 12))
 
     def 등록(self, w):
-        """칸과 그 안의 모든 부품이 클릭·끌어다 놓기를 받게 해요."""
+        """칸과 그 안의 모든 부품이 클릭·끌어다 놓기를 받게 해요. → 끌어다 놓기 등록에 성공했는지"""
         w.bind("<Button-1>", lambda e: self.고르기(), add="+")
+        됨 = False
         if 끌어놓기:
             try:
                 w.drop_target_register(DND_FILES)
                 w.dnd_bind("<<Drop>>", self.놓였을때)
                 w.dnd_bind("<<DropEnter>>", lambda e: (self.칸.configure(border_color=강조), e.action)[1])
+                w.dnd_bind("<<DropPosition>>", lambda e: e.action)
                 w.dnd_bind("<<DropLeave>>", lambda e: (self.칸.configure(border_color="#c9daf8"), e.action)[1])
-            except Exception:
-                pass
+                됨 = True
+            except Exception as e:                # 조용히 넘기지 않고 남겨 둬요 (화면 글도 '눌러서 고르기'로 바뀌어요)
+                print("끌어다 놓기 등록 실패:", w, e, file=sys.stderr)
         # customtkinter 칸(CTkFrame)은 바탕 그림판(_canvas)을 winfo_children() 에서 숨겨요.
         # 칸 넓이 대부분이 이 그림판이라, 이것까지 등록해야 칸 어디에 놓아도 받아요. (예전엔 가운데 글자 위에서만 됐어요)
         아이들 = list(w.winfo_children())
@@ -362,7 +367,8 @@ class 정리하기페이지(페이지):
         if isinstance(숨은, tk.Widget) and 숨은 not in 아이들:
             아이들.append(숨은)
         for c in 아이들:
-            self.등록(c)
+            됨 = self.등록(c) or 됨
+        return 됨
 
     def 고르기(self):
         p = filedialog.askdirectory(title="이번에 정리할 폴더 고르기")
@@ -918,7 +924,11 @@ class 구조페이지(페이지):
         c = 카드(self.틀)
         c.pack(fill="x", pady=(12, 0))
         글자(c, "새로 만들어 넣을 때의 폴더 구조", 15, True).pack(anchor="w", padx=20, pady=(16, 0))
-        설명글(c, "분류는 최대 5단계까지 내려가요 (예: 국회 › 국정감사 › 서면질의 › 답변서 › 최종제출본). "
+        폴더트리 = s.get("분류틀") != "예전"
+        설명글(c, "분류는 최대 5단계까지 내려가요 (예: "
+                 + ("20_법령 › 2026년 › 01_00법 개정안_의안번호 › 04_상임위 › 02_질의답변" if 폴더트리 else
+                    "국회 › 국정감사 › 서면질의 › 답변서 › 최종제출본")
+                 + (". 연도 폴더는 단계로 세지 않아요). " if 폴더트리 else "). ") +
                  "맞는 단어가 없는 단계는 만들지 않아요. 단계별 분류와 단어는 '폴더 구조 편집'에서 바꿀 수 있어요.", 820).pack(anchor="w", padx=20)
         줄 = 투명(c)
         줄.configure(fg_color=카드색)
@@ -929,7 +939,9 @@ class 구조페이지(페이지):
         고르기칸(줄, self.연도위치, [k for k, _ in settings.연도위치목록], 읽기만=True, width=190).pack(side="left")
         글자(줄, "연도 표기", 13, True).pack(side="left", padx=(20, 8))
         고르기칸(줄, self.연도, settings.연도표기목록, 읽기만=True, width=100).pack(side="left")
-        체크(c, "폴더 이름 앞에 단계 번호 붙이기  (1.국회 › 1.1.국정감사 › 1.1.1.서면질의 …)", self.번호).pack(anchor="w", padx=20, pady=(14, 0))
+        체크(c, "폴더 이름 앞에 단계 번호 붙이기  (40_국회 › 04_국정감사 › 01_요구자료 처럼 · 이름에 번호가 없는 폴더에만 붙여요)"
+             if 폴더트리 else "폴더 이름 앞에 단계 번호 붙이기  (1.국회 › 1.1.국정감사 › 1.1.1.서면질의 …)",
+             self.번호).pack(anchor="w", padx=20, pady=(14, 0))
         체크(c, "이전 버전(v번호가 더 작은 파일)은 '이전버전' 폴더에 따로 넣기 — 최종본만 눈에 띄게", self.이전).pack(anchor="w", padx=20, pady=(10, 0))
         줄 = 투명(c)
         줄.configure(fg_color=카드색)
@@ -955,23 +967,40 @@ class 구조페이지(페이지):
                 "이전버전따로": self.이전.get(), "기존폴더_연도폴더": self.기존연도.get()}
 
     def 예시갱신(self):
+        """'폴더 구조 편집'의 첫 갈래(국회)를 따라 내려가며 실제로 만들어질 폴더 이름을 보여 줘요."""
         v = self.값들()
         연 = v["연도표기"]
         if v["분류방식"] == "기존폴더":
             부분 = ["(가장 비슷한 기존 폴더)"] + ([연] if v["기존폴더_연도폴더"] else [])
         else:
-            s = self.앱.설정
+            s = dict(self.앱.설정, **v)
             c = settings.분류찾기(s, "국회") or next((c for c in s["분류"] if c["하위"] and not c.get("특수")), None)
-            노드, 이름들 = c, []
-            while 노드 is not None and len(이름들) < v["분류깊이"]:
-                이름들.append(노드["폴더이름"])
-                노드 = next((h for h in 노드["하위"] if h["하위"] and not h.get("연도없음")), None) or \
-                    next((h for h in 노드["하위"] if not h.get("연도없음")), None)
-            이름들 = 이름들 or ["국회"]
-            부분 = [f"{'.'.join(['1'] * (i + 1))}.{organize.번호떼기(x)}" if v["번호붙이기"] else x for i, x in enumerate(이름들)]
-            if v["연도위치"] >= 0 and (c or {}).get("연도", True) is not False:
-                부분.insert(min(v["연도위치"], len(부분)), 연)
-            부분 = [x for x in (c or {}).get("상위", [])] + 부분
+            부분 = []
+            if c:
+                번호 = [organize.대분류번호(c["id"], s)]
+                부분.append(organize.분류폴더이름(c["id"], s))
+                노드, 단계, 연도들 = c, 1, []
+                while 단계 < v["분류깊이"]:
+                    하위 = [h for h in 노드["하위"] if not h.get("연도없음")]
+                    연도 = (next((h for h in 하위 if organize.연도노드인가(h) and h["연도폴더"] == 0), None)
+                            or next((h for h in 하위 if organize.연도노드인가(h)), None))
+                    if 연도 is not None:              # 연도 폴더 (단계로 세지 않아요)
+                        if v["연도위치"] >= 0:
+                            y = 2026 + 연도["연도폴더"]          # 예시는 2026년 문서 기준
+                            부분.append({"2026년": f"{y}년", "26년": f"{y % 100:02d}년"}.get(연, str(y)))
+                        연도들.append(연도)
+                        노드 = 연도
+                        continue
+                    다음 = next((h for h in 하위 if h["하위"]), None) or (하위[0] if 하위 else None)
+                    if 다음 is None:
+                        break
+                    번호.append(str(노드["하위"].index(다음) + 1))
+                    부분.append(organize.표시이름(".".join(번호), 다음["폴더이름"], s))
+                    노드, 단계 = 다음, 단계 + 1
+                if not 연도들 and v["연도위치"] >= 0 and c.get("연도", True) is not False:
+                    부분.insert(min(v["연도위치"], len(부분)), 연)
+                부분 = list(c.get("상위", [])) + 부분
+            부분 = 부분 or ["국회"]
         self.예시.set("정리한 곳  ›  " + "  ›  ".join(부분) + ("  ›  이전버전" if v["이전버전따로"] else "") + "  ›  파일")
 
     def 읽어보기(self):
@@ -1134,10 +1163,23 @@ class 분류편집페이지(페이지):
             부모 = self.경로iid[키]
         return 부모
 
+    @staticmethod
+    def 연도표시(노드):
+        """연도 폴더 줄에 보일 이름: '2026년 (올해)'"""
+        차 = 노드["연도폴더"]
+        return f"{organize.연도글(datetime.now(), 차)} ({settings._연도이름.get(차, f'{차:+d}년')})"
+
     def 하위넣기(self, 부모iid, id, 노드, 인덱스, 번호, 열린, 경로=()):
         for i, h in enumerate(노드["하위"]):
-            n, idx = f"{번호}.{i + 1}", 인덱스 + [i]
+            idx = 인덱스 + [i]
             iid = "n|" + id + "|" + "|".join(map(str, idx))
+            if organize.연도노드인가(h):        # 연도 폴더: 문서 날짜로 이름이 정해지고, 단계·번호로 세지 않아요
+                이름 = self.연도표시(h)
+                self.표.insert(부모iid, self.자리(부모iid, 이름), iid=iid, text=이름,
+                              values=("(연도 폴더 · 이름은 문서 날짜로 정해져요)",), open=iid in 열린)
+                self.하위넣기(iid, id, h, idx, 번호, 열린, 경로)
+                continue
+            n = f"{번호}.{i + 1}"
             이름 = organize.표시이름(n, h["폴더이름"], self.앱.설정)
             self.표.insert(부모iid, self.자리(부모iid, 이름), iid=iid, text=이름,
                           values=(", ".join(h["단어"]),), open=iid in 열린)
@@ -1150,8 +1192,46 @@ class 분류편집페이지(페이지):
         경로 = organize.상위폴더(id, self.앱.설정) + [c["폴더이름"]]
         for i in 인덱스:
             c = c["하위"][i]
-            경로.append(c["폴더이름"])
+            if not organize.연도노드인가(c):          # 연도 폴더는 상위 폴더 이름에 넣지 않아요
+                경로.append(c["폴더이름"])
         return 경로
+
+    def 단계수(self, id, 인덱스):
+        """연도 폴더를 빼고 센 단계 (대분류 = 1)"""
+        c, 단계 = settings.분류찾기(self.앱.설정, id), 1
+        for i in 인덱스:
+            c = c["하위"][i]
+            단계 += 0 if organize.연도노드인가(c) else 1
+        return 단계
+
+    def 짝노드들(self, id, 인덱스):
+        """연도 폴더 안의 폴더면, 같은 부모의 다른 연도 폴더(올해 ↔ 내년)에서 같은 자리의 폴더들.
+        폴더트리_v3 처럼 해마다 같은 폴더를 두므로, 이름·단어·하위 분류를 함께 고쳐요."""
+        c, 위, 연도칸 = settings.분류찾기(self.앱.설정, id), [], None
+        for k, i in enumerate(인덱스):
+            if organize.연도노드인가(c["하위"][i]):
+                연도칸 = k
+            c = c["하위"][i]
+        if 연도칸 is None or 연도칸 == len(인덱스) - 1:
+            return []
+        부모 = self.노드(id, 인덱스[:연도칸])
+        이름길 = []
+        c = 부모["하위"][인덱스[연도칸]]
+        for i in 인덱스[연도칸 + 1:]:
+            c = c["하위"][i]
+            이름길.append(c["폴더이름"])
+        결과 = []
+        for k, 연도 in enumerate(부모["하위"]):
+            if k == 인덱스[연도칸] or not organize.연도노드인가(연도):
+                continue
+            x = 연도
+            for 이름 in 이름길:
+                x = next((h for h in x["하위"] if h["폴더이름"] == 이름), None)
+                if x is None:
+                    break
+            if x is not None:
+                결과.append(x)
+        return 결과
 
     def 상위바꾸기(self, 옛, 새):
         """폴더 경로 옛 → 새 로 이름이 바뀌면, 그 안에 만들어지는 분류(상위 폴더)와
@@ -1164,6 +1244,18 @@ class 분류편집페이지(페이지):
             if len(전체) >= len(옛) and 전체[:len(옛)] == list(옛):
                 새전체 = list(새) + 전체[len(옛):]
                 c["상위"], c["폴더이름"] = 새전체[:-1], 새전체[-1]
+
+    def 짝부모(self, id, 인덱스, 짝):
+        """짝 노드가 들어 있는 노드"""
+        def 찾기(n):
+            for h in n.get("하위", []):
+                if h is 짝:
+                    return n
+                r = 찾기(h)
+                if r is not None:
+                    return r
+            return None
+        return 찾기(settings.분류찾기(self.앱.설정, id))
 
     # ── 고른 것 ──
     def 대상(self):
@@ -1206,6 +1298,13 @@ class 분류편집페이지(페이지):
                                      "이름을 바꾸면 안의 분류도 함께 따라가요.")
             return
         노드 = self.노드(id, 인덱스)
+        if organize.연도노드인가(노드):
+            self.이름.set(self.연도표시(노드))
+            self.단어.configure(state="disabled")
+            self.위치글.configure(text="연도 폴더예요. 이름은 문서 날짜로 정해져요 (올해 · 지난해 · 내년). "
+                                     "'2026년 · 26년 · 2026' 모양은 '폴더 구조 옵션'에서 바꿔요. "
+                                     "안에 하위 분류를 넣거나 순서를 바꿀 수 있어요.")
+            return
         self.이름.set(노드["폴더이름"])
         self.단어.insert("1.0", ", ".join(노드["단어"]))
         얹힌 = self.얹힌분류(self.아이디(id, 인덱스))
@@ -1220,11 +1319,13 @@ class 분류편집페이지(페이지):
             self.단어.configure(state="disabled")
             self.위치글.configure(text="특별 분류예요. 이름만 바꿀 수 있어요." + 덧글)
             return
-        단계 = len(인덱스) + 1
+        단계 = self.단계수(id, 인덱스)
         순서 = ""
         if self.정렬 and 인덱스:
             형제 = self.노드(id, 인덱스[:-1])["하위"]
             순서 = f" 같은 단계 {len(형제)}개 중 {인덱스[-1] + 1}번째로 맞춰 봐요."
+        if self.짝노드들(id, 인덱스):
+            순서 += " 다른 연도 폴더의 같은 폴더도 함께 바뀌어요."
         self.위치글.configure(text=f"{단계}단계 분류 · {self.찾는곳[min(단계, 3)]}{순서}{덧글}")
 
     # ── 바꾸기 ──
@@ -1265,7 +1366,12 @@ class 분류편집페이지(페이지):
             고를 = "g|" + "/".join(새경로)
         else:
             노드 = self.노드(id, 인덱스)
+            if organize.연도노드인가(노드):
+                messagebox.showinfo("칼퇴비서", "연도 폴더 이름은 문서 날짜로 정해져서 바꿀 수 없어요.\n"
+                                              "'2026년 · 26년 · 2026' 모양은 '폴더 구조 옵션'에서 바꿔요.")
+                return
             옛 = 노드["폴더이름"]
+            짝 = self.짝노드들(id, 인덱스)
             if 새 != 옛:
                 옛경로 = self.폴더경로(id, 인덱스)
                 self.상위바꾸기(옛경로, 옛경로[:-1] + [새])
@@ -1273,12 +1379,18 @@ class 분류편집페이지(페이지):
                 if id in settings.확인필요종류:
                     바꿀것 += [(p, p.with_name(새)) for p in organize.확인필요폴더찾기(옛, id)]
                 else:
-                    번호 = organize.대분류번호(id) + "".join(f".{i + 1}" for i in 인덱스)
-                    새표시 = organize.표시이름(번호, 새)
+                    번호, c = [organize.대분류번호(id)], settings.분류찾기(s, id)
+                    for i in 인덱스:                      # 번호는 연도 폴더를 빼고 매겨요 (빈 폴더 만들기와 같게)
+                        c = c["하위"][i]
+                        if not organize.연도노드인가(c):
+                            번호.append(str(i + 1))
+                    새표시 = organize.표시이름(".".join(번호), 새)
                     바꿀것 += [(p, p.with_name(새표시)) for p in organize.디스크폴더찾기(organize.분류표시경로(id, 인덱스))]
-            노드["폴더이름"] = 새
-            if not 노드.get("특수"):
-                노드["단어"] = 단어
+            for x in [노드] + 짝:                  # 다른 연도 폴더의 같은 폴더도 함께
+                if x["폴더이름"] == 옛:
+                    x["폴더이름"] = 새
+                if not x.get("특수"):
+                    x["단어"] = list(단어)
             for k, v in 얹힌단어.items():
                 if k in 얹힌:
                     얹힌[k]["단어"] = v
@@ -1346,18 +1458,21 @@ class 분류편집페이지(페이지):
         if 종류 not in ("c", "n") or self.노드(id, []).get("특수"):
             messagebox.showinfo("칼퇴비서", "하위 분류를 넣을 분류를 먼저 고르세요. (특별 분류 안에는 넣을 수 없어요)")
             return
-        if len(인덱스) + 1 >= settings.최대깊이:
+        단계 = self.단계수(id, 인덱스)
+        if 단계 >= settings.최대깊이:
             messagebox.showinfo("칼퇴비서", f"분류는 {settings.최대깊이}단계까지만 만들 수 있어요.")
             return
         노드 = self.노드(id, 인덱스)
-        이름 = simpledialog.askstring("칼퇴비서", f"'{노드['폴더이름']}' 안에 만들 {len(인덱스) + 2}단계 분류 이름:", parent=self)
+        보일이름 = self.연도표시(노드) if organize.연도노드인가(노드) else 노드["폴더이름"]
+        이름 = simpledialog.askstring("칼퇴비서", f"'{보일이름}' 안에 만들 {단계 + 1}단계 분류 이름:", parent=self)
         if not 이름 or not 이름.strip():
             return
         이름 = 이름.strip()
         if any(ch in 이름 for ch in '\\/:*?"<>|'):
             messagebox.showwarning("칼퇴비서", '쓸 수 없는 글자(\\ / : * ? " < > |)가 있어요.')
             return
-        노드["하위"].append({"폴더이름": 이름, "단어": [이름], "하위": []})
+        for x in [노드] + self.짝노드들(id, 인덱스):     # 다른 연도 폴더의 같은 폴더에도
+            x["하위"].append({"폴더이름": 이름, "단어": [이름], "하위": []})
         self.앱.저장하기("하위 분류를 추가했어요")
         if self.표.exists(self.아이디(id, 인덱스)):
             self.표.item(self.아이디(id, 인덱스), open=True)
@@ -1376,6 +1491,10 @@ class 분류편집페이지(페이지):
             if 노드["하위"] and not messagebox.askyesno(
                     "칼퇴비서", f"'{노드['폴더이름']}' 안의 하위 분류도 함께 지워져요. 지울까요? (이미 정리된 파일은 그대로예요)"):
                 return
+            for x in self.짝노드들(id, 인덱스):          # 다른 연도 폴더의 같은 폴더도 함께
+                위 = self.짝부모(id, 인덱스, x)
+                if 위 is not None:
+                    위["하위"].remove(x)
             self.노드(id, 인덱스[:-1])["하위"].pop(인덱스[-1])
         elif 종류 == "g":
             messagebox.showinfo("칼퇴비서", "여러 분류를 묶는 폴더예요. 안에 있는 분류를 하나씩 지우세요.")
@@ -1602,6 +1721,13 @@ class 앱(*_바탕):
               ("", "폴더 구조 편집", 분류편집페이지), ("", "파일 이름 규칙", 이름규칙페이지),
               ("", "안전 장치 옵션", 안전장치페이지)]),
 ]
+
+
+# tkinter 는 클래스 이름으로 부품 경로(.!정리하기페이지…)를 지어요. 끌어다 놓기(tkdnd)는 경로에 한글이 있으면
+# 'bad ASCII character' 오류로 등록에 실패해서 🚫 표시만 나와요. 그래서 화면 부품 클래스의 경로 이름만 영문으로 바꿔요.
+for _i, _c in enumerate([c for c in list(globals().values())
+                         if isinstance(c, type) and issubclass(c, tk.Misc) and not c.__name__.isascii()]):
+    _c.__name__ = f"kaltoe{_i}"
 
 
 def 시작():
