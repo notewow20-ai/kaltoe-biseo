@@ -28,6 +28,7 @@ import organize
 import settings
 
 글꼴 = "맑은 고딕"
+아이콘글꼴 = "Segoe MDL2 Assets"      # 윈도우 10·11 에 들어 있는 아이콘 글꼴
 배경 = "#f6f7f9"          # 본문 바탕
 옆색 = "#eef0f4"          # 사이드바
 카드색 = "#ffffff"
@@ -114,20 +115,23 @@ def 일하기(창, 일, 끝나면, 실패하면=None):
         try:
             결과 = 일()
         except Exception as e:
+            # except 가 끝나면 e 가 지워져요. 화면에서 나중에 보여 줄 오류와 자세한 내용을 따로 잡아 둬요.
+            오류, 자세히 = e, traceback.format_exc()
             if 실패하면:
-                뿌리.after(0, lambda: 살아있으면(lambda: 실패하면(e)))
+                뿌리.after(0, lambda: 살아있으면(lambda: 실패하면(오류)))
             else:
-                뿌리.after(0, lambda: 오류보이기(e))
+                뿌리.after(0, lambda: 오류보이기(오류, 자세히))
             return
         뿌리.after(0, lambda: 살아있으면(lambda: 끝나면(결과)))
     threading.Thread(target=돌리기, daemon=True).start()
 
 
-def 오류보이기(e):
+def 오류보이기(e, 자세히=None):
     if isinstance(e, RuntimeError):
         messagebox.showwarning("칼퇴비서", str(e))
     else:
-        messagebox.showerror("칼퇴비서 - 오류", f"{type(e).__name__}: {e}\n\n{traceback.format_exc()[-1500:]}")
+        자세히 = 자세히 or "".join(traceback.format_exception(e))
+        messagebox.showerror("칼퇴비서 - 오류", f"{type(e).__name__}: {e}\n\n{자세히[-1500:]}")
 
 
 def 파일수(p):
@@ -160,6 +164,36 @@ def 단추(부모, 글, 명령, 종류="보통", **k):
     k.setdefault("width", 80)
     return ctk.CTkButton(부모, text=글, command=명령, corner_radius=8,
                          font=글씨(13, 종류 == "강조"), **모양, **k)
+
+
+def 아이콘제목(부모, 아이콘, 제목, 크기, 바탕):
+    """아이콘 + 굵은 제목 한 줄. 아이콘은 윈도우 아이콘 글꼴로 그려요
+    (이모지 글자는 처음 그릴 때 윈도우가 글꼴을 모두 뒤지느라 1~2초씩 걸려요)."""
+    줄 = ctk.CTkFrame(부모, fg_color=바탕, corner_radius=0)
+    ctk.CTkLabel(줄, text=아이콘, font=ctk.CTkFont(family=아이콘글꼴, size=크기 + 1), text_color=강조,
+                 width=20, height=24).pack(side="left", padx=(0, 8))
+    글자(줄, 제목, 크기, True, height=24).pack(side="left")
+    return 줄
+
+
+_폴더그림 = []
+
+
+def 폴더그림():
+    """단추 앞의 작은 폴더 그림. 글자 📁 를 쓰면 윈도우가 그 글자가 있는 글꼴을 모두 뒤지느라
+    처음 그릴 때 1~2초가 걸려서(켜질 때 느려짐), 그림으로 그려 둬요."""
+    if not _폴더그림:
+        try:
+            from PIL import Image, ImageDraw
+            크기 = 4                                   # 크게 그려서 줄이면 테두리가 매끄러워요
+            그림 = Image.new("RGBA", (16 * 크기, 16 * 크기), (0, 0, 0, 0))
+            d = ImageDraw.Draw(그림)
+            d.rounded_rectangle((1 * 크기, 3 * 크기, 7 * 크기, 6 * 크기), 크기, fill="#f2b84b")
+            d.rounded_rectangle((1 * 크기, 5 * 크기, 15 * 크기, 14 * 크기), 크기 * 1.2, fill="#f6c95e")
+            _폴더그림.append(ctk.CTkImage(그림, size=(16, 16)))
+        except Exception:
+            _폴더그림.append(None)
+    return _폴더그림[0]
 
 
 def 카드(부모, 색=카드색, **k):
@@ -313,8 +347,9 @@ class 정리하기페이지(페이지):
         if s["정리할폴더"]:
             for p in s["정리할폴더"]:
                 n = 파일수(p)
-                글 = f"📁  {Path(p).name or p}" + (f"  ·  {n}" if n is not None else "  ·  (없음)")
-                단추(곳줄, 글, lambda p=p: 앱.보여주기(미리보기페이지, [p])).pack(side="left", padx=(0, 8))
+                글 = f"{Path(p).name or p}" + (f"  ·  {n}" if n is not None else "  ·  (없음)")
+                단추(곳줄, 글, lambda p=p: 앱.보여주기(미리보기페이지, [p]), image=폴더그림(),
+                   compound="left").pack(side="left", padx=(0, 8))
             단추(곳줄, "▶  모두 미리보기", lambda: 앱.보여주기(미리보기페이지), "강조", width=140).pack(side="right")
         else:
             설명글(곳줄, "아직 정리할 곳이 없어요. '바꾸기'를 눌러 바탕 화면이나 다운로드를 넣어 보세요.").pack(anchor="w")
@@ -398,7 +433,7 @@ class 미리보기페이지(페이지):
         super().__init__(앱, "미리보기", f"{이름들}{'  (이번에만)' if 정리할 else ''}   →   {짧게(s['보낼폴더'], 60)}",
                          위로=("정리하기", 정리하기페이지))
         self.정리할 = 정리할
-        단추(self.머리오른, "📂  다른 폴더", self.곳바꾸기, width=110).pack(side="right")
+        단추(self.머리오른, "다른 폴더", self.곳바꾸기, width=110, image=폴더그림(), compound="left").pack(side="right")
         self.하위 = tk.BooleanVar(value=s["하위폴더포함"])
         체크(self.머리오른, "하위 폴더까지", self.하위, command=self.하위바꾸기).pack(side="right", padx=14)
 
@@ -706,14 +741,14 @@ class 기록페이지(페이지):
 
     def __init__(self, 앱):
         super().__init__(앱, "기록 · 폴더지도(인수인계)", "옮기고 바꾼 모든 내용은 엑셀 기록지에 남아요. 자리를 옮길 때는 폴더지도(인수인계)를 만들어 두세요.")
-        for 제목, 설명, 단추들 in (
-                ("📒  기록지", "언제, 어떤 파일을, 어디서 어디로 옮기고 이름을 어떻게 바꿨는지 모두 엑셀 한 장에 남아요.",
+        for 아이콘, 제목, 설명, 단추들 in (
+                ("", "기록지", "언제, 어떤 파일을, 어디서 어디로 옮기고 이름을 어떻게 바꿨는지 모두 엑셀 한 장에 남아요.",
                  (("기록지 열기", self.기록지열기, "강조"), ("기록 폴더 열기", self.기록폴더, "보통"))),
-                ("📋  폴더지도(인수인계)", "폴더 안의 모든 파일을 폴더·분류·최신본·최근 수정 여부와 함께 엑셀 한 장으로 만들어요.",
+                ("", "폴더지도(인수인계)", "폴더 안의 모든 파일을 폴더·분류·최신본·최근 수정 여부와 함께 엑셀 한 장으로 만들어요.",
                  (("폴더지도 만들기", self.인수인계, "강조"),))):
             c = 카드(self.틀)
             c.pack(fill="x", pady=(0, 12))
-            글자(c, 제목, 15, True).pack(anchor="w", padx=20, pady=(16, 0))
+            아이콘제목(c, 아이콘, 제목, 15, 카드색).pack(anchor="w", padx=20, pady=(16, 0))
             설명글(c, 설명, 820, 13).pack(anchor="w", padx=20)
             줄 = 투명(c)
             줄.configure(fg_color=카드색)
@@ -1207,7 +1242,7 @@ class 분류편집페이지(페이지):
     def 짝노드들(self, id, 인덱스):
         """연도 폴더 안의 폴더면, 같은 부모의 다른 연도 폴더(올해 ↔ 내년)에서 같은 자리의 폴더들.
         폴더트리_v3 처럼 해마다 같은 폴더를 두므로, 이름·단어·하위 분류를 함께 고쳐요."""
-        c, 위, 연도칸 = settings.분류찾기(self.앱.설정, id), [], None
+        c, 연도칸 = settings.분류찾기(self.앱.설정, id), None
         for k, i in enumerate(인덱스):
             if organize.연도노드인가(c["하위"][i]):
                 연도칸 = k
@@ -1530,12 +1565,12 @@ class 안전장치페이지(페이지):
         c = 카드(self.틀)
         c.pack(fill="x")
         확인 = s["확인필요폴더이름"]
-        self.줄(c, "🔒", "개인정보 확인", "개인정보확인",
+        self.줄(c, "", "개인정보 확인", "개인정보확인",
                f"주민번호·휴대전화 번호가 있는 파일은 분류하지 않고 '{확인}\\개인정보'로 보내요. 이름에도 내용이 들어가지 않아요.", 첫줄=True)
-        self.줄(c, "🗄", "보관기간 확인", "보관기간확인",
+        self.줄(c, "", "보관기간 확인", "보관기간확인",
                f"문서 날짜가 정한 기간보다 오래된 파일은 분류하지 않고 '{확인}\\보관기간경과'로 보내요.",
                숫자=("보관기간년", 1, 30, "년 지난 파일"))
-        self.줄(c, "⏳", "진행 중 파일 제외", "진행중제외",
+        self.줄(c, "", "진행 중 파일 제외", "진행중제외",
                "최근에 고친 파일, 이름에 ☆·(~·진행중·작업중이 있는 파일, 지금 열려 있는 파일은 건드리지 않아요.",
                숫자=("진행중일수", 0, 60, "일 이내 수정"))
 
@@ -1557,7 +1592,7 @@ class 안전장치페이지(페이지):
         왼 = 투명(줄)
         왼.configure(fg_color=카드색)
         왼.pack(side="left", fill="x", expand=True)
-        글자(왼, f"{아이콘}  {제목}", 14, True, height=24).pack(anchor="w")
+        아이콘제목(왼, 아이콘, 제목, 14, 카드색).pack(anchor="w")
         설명글(왼, 설명, 700).pack(anchor="w")
         if 숫자:
             키2, 최소, 최대, 뒤글 = 숫자
@@ -1589,7 +1624,6 @@ class 안전장치페이지(페이지):
 
 
 # ═══════════════════════ 메인 창 (사이드바 + 본문) ═══════════════════════
-아이콘글꼴 = "Segoe MDL2 Assets"      # 윈도우 10·11 에 들어 있는 아이콘 글꼴
 
 
 class 메뉴항목(ctk.CTkFrame):
