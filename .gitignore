@@ -10,3 +10,13 @@ dist/
 정리기록/
 testfolder/
 !칼퇴비서.spec
+
+# 코드 폴더에 들어온 사진·문서가 저장소에 올라가지 않게 (아이콘은 assets 안에 따로 있어요)
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.gif
+*.heic
+*.lnk
+!assets/*.png
