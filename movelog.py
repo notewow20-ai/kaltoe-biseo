@@ -8,6 +8,7 @@ import csv
 import hashlib
 import os
 import shutil
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -90,7 +91,7 @@ class 기록장:
         self.f.flush()
         os.fsync(self.f.fileno())
         self.f.close()
-        엑셀기록지만들기()
+        기록지뒤에서만들기()          # 보기용 엑셀은 뒤에서 만들어요 (기록이 많아도 정리 결과가 바로 보이게)
 
 
 def 열맞추기():
@@ -112,27 +113,61 @@ def 열맞추기():
     os.replace(임시, 기록파일)
 
 
+_기록캐시 = {}          # {기록파일 경로: ((수정 시각, 크기), 읽은 행들)}  기록이 그대로면 다시 읽지 않아요
+
+
 def 기록읽기():
-    if not 기록파일.exists():
-        return []
-    with open(기록파일, encoding="utf-8-sig", newline="") as f:
-        return [{**{k: "" for k in 열}, **{k: v for k, v in r.items() if k is not None}} for r in csv.DictReader(f)]
-
-
-def 엑셀기록지만들기():
-    from office_tools import 엑셀저장
-    행들 = 기록읽기()
-    if not 행들:                          # 아직 정리를 한 번도 안 했으면 만들 기록지가 없어요
-        return False
-    표 = [["파일 정리 이동 기록지"], [f"마지막 갱신: {datetime.now():%Y-%m-%d %H:%M}   (원본 기록: 이동기록.csv)"], 열]
-    표 += [[r.get(k, "") for k in 열] for r in 행들]
+    """기록지의 모든 행 (새 dict 들이라 고쳐 써도 기억해 둔 것은 그대로예요)"""
     try:
-        지금 = datetime.now()
-        기록폴더.mkdir(parents=True, exist_ok=True)
-        엑셀저장(기록지, 표, [20, 17, 14, 34, 14, 50, 50, 30, 12, 17, 18, 34, 6, 20, 26, 50], 2, len(표) - 1, 지금, 지금)
-        return True
-    except OSError:                      # 엑셀에서 열려 있거나 저장할 수 없을 때 (원본 기록 .csv 는 그대로예요)
-        return False
+        st = 기록파일.stat()
+    except OSError:
+        return []
+    열쇠 = (st.st_mtime_ns, st.st_size)
+    있음 = _기록캐시.get(기록파일)
+    if not 있음 or 있음[0] != 열쇠:
+        with open(기록파일, encoding="utf-8-sig", newline="") as f:
+            행들 = tuple({**{k: "" for k in 열}, **{k: v for k, v in r.items() if k is not None}}
+                       for r in csv.DictReader(f))
+        _기록캐시.clear()
+        _기록캐시[기록파일] = 있음 = (열쇠, 행들)
+    return [dict(r) for r in 있음[1]]
+
+
+_기록지잠금 = threading.Lock()
+
+
+def 엑셀기록지만들기(꼭=False):
+    """보기 좋은 엑셀 기록지(이동기록.xlsx)를 만들어요. 기록(.csv)보다 새것이면 그대로 둬요(꼭=True 면 다시)."""
+    from office_tools import 엑셀저장
+    with _기록지잠금:
+        try:
+            if not 꼭 and 기록지.stat().st_mtime_ns >= 기록파일.stat().st_mtime_ns:
+                return True
+        except OSError:
+            pass
+        행들 = 기록읽기()
+        if not 행들:                          # 아직 정리를 한 번도 안 했으면 만들 기록지가 없어요
+            return False
+        표 = [["파일 정리 이동 기록지"], [f"마지막 갱신: {datetime.now():%Y-%m-%d %H:%M}   (원본 기록: 이동기록.csv)"], 열]
+        표 += [[r.get(k, "") for k in 열] for r in 행들]
+        임시 = 기록지.with_name(기록지.stem + "_만드는중.xlsx")
+        try:
+            지금 = datetime.now()
+            기록폴더.mkdir(parents=True, exist_ok=True)
+            엑셀저장(임시, 표, [20, 17, 14, 34, 14, 50, 50, 30, 12, 17, 18, 34, 6, 20, 26, 50], 2, len(표) - 1, 지금, 지금)
+            os.replace(임시, 기록지)          # 다 만든 뒤 바꿔 끼워요 (만드는 도중에 꺼져도 예전 기록지는 멀쩡해요)
+            return True
+        except OSError:                      # 엑셀에서 열려 있거나 저장할 수 없을 때 (원본 기록 .csv 는 그대로예요)
+            try:
+                임시.unlink()
+            except OSError:
+                pass
+            return False
+
+
+def 기록지뒤에서만들기():
+    """엑셀 기록지를 뒤에서 만들어요. 프로그램을 닫아도 다 만들 때까지는 기다려요 (daemon 이 아니라서)."""
+    threading.Thread(target=엑셀기록지만들기, name="기록지만들기").start()
 
 
 # ═══════════════════════ 실행 목록 ═══════════════════════
@@ -245,7 +280,7 @@ def 확인하기(실행번호=None):
                 문제.append(f"새 위치에 아직 남아 있음: {새}")
             if 작업 == "바로가기" and r.get("바로가기") and Path(r["바로가기"]).exists():
                 import shortcut                      # 사용자가 다른 곳을 가리키게 바꾼 바로가기는 사용자 것이라 문제 아님
-                대상 = shortcut.대상읽기(r["바로가기"])
+                대상 = r["새 위치"] if 손안댄바로가기(r) else shortcut.대상읽기(r["바로가기"])
                 if 대상 and Path(대상) == Path(r["새 위치"]):
                     문제.append(f"원래 자리에 바로가기가 남아 있음: {r['바로가기']}")
             continue
@@ -294,13 +329,25 @@ def 빈폴더지우기(루트):
         pass
 
 
+def 손안댄바로가기(r):
+    """칼퇴비서가 만든 뒤 아무도 손대지 않은 바로가기인가 (수정 시각이 기록 시각 무렵 그대로).
+    바로가기 파일을 여는 데 백신 검사로 하나에 0.05~0.1초가 걸려서, 열지 않고 시각만 봐요.
+    사용자가 다른 곳을 가리키게 고치거나 다른 바로가기로 바꿔 놓았으면 시각이 달라져 → 직접 열어 확인해요."""
+    try:
+        기록 = datetime.strptime(r["시각"], "%Y-%m-%d %H:%M:%S").timestamp()
+        수정 = Path(r["바로가기"]).stat().st_mtime
+    except (OSError, ValueError, KeyError):
+        return False
+    return 기록 - 60 <= 수정 <= 기록 + 2
+
+
 def 바로가기지우기(r, 새):
     """정리할 때 남긴 바로가기를 지워요. 칼퇴비서가 만든 것(옮긴 파일을 가리킴)만 지워요. → 비고 글"""
     import shortcut
     링크 = Path(r["바로가기"])
     if not 링크.exists():
         return ""
-    대상 = shortcut.대상읽기(링크)
+    대상 = r["새 위치"] if 손안댄바로가기(r) else shortcut.대상읽기(링크)
     if 대상 is None or Path(대상) not in (Path(r["새 위치"]), Path(새)):
         return " (원래 자리의 바로가기가 다른 곳을 가리켜 남겨 둠)"
     try:
