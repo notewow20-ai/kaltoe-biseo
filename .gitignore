@@ -20,3 +20,11 @@ testfolder/
 *.heic
 *.lnk
 !assets/*.png
+
+# 시험 도구(채점기·정답표·연습 파일 만들기)는 이 PC에만 두고 저장소에는 올리지 않아요 (제출본은 프로그램 코드만)
+check*.py
+정답표_*.csv
+make_test*.py
+make_hwp.ps1
+hwp_jobs*.json
+look.py
