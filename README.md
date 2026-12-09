@@ -14,6 +14,17 @@
 - **폴더지도(인수인계)**: 폴더 안의 모든 파일을 엑셀 한 장으로 정리해요.
 - **보관기간**: 10년보다 오래된 문서는 분류하지 않고 따로 모아 둬요.
 
+## 내려받기
+
+### 👉 [최신판 내려받기 (버전7)](https://github.com/notewow20-ai/kaltoe-biseo/releases/latest)
+
+| 파일 | 켜지는 시간 | 쓰는 법 |
+|---|---|---|
+| [kaltoe-biseo-v7.0-folder.zip](https://github.com/notewow20-ai/kaltoe-biseo/releases/download/v7.0.0/kaltoe-biseo-v7.0-folder.zip) (추천) | 1\~2초 | 압축을 풀고 `칼퇴비서` 폴더 안의 **칼퇴비서.exe**를 실행하세요. `_internal` 폴더는 지우거나 옮기지 마세요. |
+| [kaltoe-biseo-v7.0.exe](https://github.com/notewow20-ai/kaltoe-biseo/releases/download/v7.0.0/kaltoe-biseo-v7.0.exe) | 4\~5초 | 파일 하나짜리예요. 내려받아 바로 실행하세요. |
+
+> 처음 실행할 때 Windows가 "PC 보호" 창을 띄우면 **추가 정보 → 실행**을 누르세요. 서명하지 않은 프로그램이라 나오는 안내예요.
+
 ## 실행
 
 ```powershell
